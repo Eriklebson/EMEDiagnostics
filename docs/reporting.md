@@ -30,6 +30,7 @@ Gerado em A4 com Community License. Inclui:
 - Header com tipo de teste e data
 - Resumo do hardware (CPU, GPU, RAM, Storage)
 - Tabelas de sensores agrupados por componente (CPU, GPU, RAM, etc.)
+- Quando uma fonte digital está disponível, o grupo **Fonte** é registrado (Entrega, Tomada ≈, Eficiência ≈, Uso ≈, Entrada, VRM, Case, Ventoinha) e renderizado **por último**, após todos os demais grupos
 
 ## UI (Relatórios)
 

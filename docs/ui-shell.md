@@ -37,9 +37,13 @@ O rodapé da sidebar permanece fixado na base e exibe a versão Windows com quat
 ## Páginas
 
 ### Dashboard
-Abre com quatro cartões compactos de telemetria (CPU, GPU, memória e disco SSD) e três gráficos multissérie. O gráfico da CPU apresenta uso, CPU/CCD e PKG; o gráfico da GPU apresenta uso e temperatura; o gráfico do disco apresenta temperatura, leitura e escrita. Cada série possui cor, legenda, valor atual e preenchimento em gradiente sob a linha. O card inferior de armazenamento apresenta a capacidade real da unidade do sistema, dividida em espaço usado, livre e total.
+Abre com quatro cartões compactos de telemetria (CPU, GPU, memória e disco SSD) e três gráficos multissérie. O gráfico da CPU apresenta uso, CPU/CCD e PKG; o gráfico da GPU apresenta uso e temperatura; o gráfico do disco apresenta temperatura, leitura e escrita. Cada série possui cor, legenda, valor atual e preenchimento em gradiente sob a linha. O card inferior de armazenamento apresenta a capacidade real da unidade do sistema, dividida em espaço usado, livre e total, seguido do painel **Consumo monitorado** (total e decomposição por componente) e do bloco **FONTE**: entrega medida em watts, tomada ≈, eficiência ≈ e uso ≈ pela curva 80+ Platinum, tensão de entrada, temperaturas VRM/Case e ventoinha. Sem fonte digital ou com o iCUE ativo, o bloco exibe o motivo em âmbar.
 
 Nos cartões de CPU e GPU, a linha principal distribui o percentual de uso à esquerda e as temperaturas em tipografia menor à direita. Em CPUs AMD com sensores equivalentes, `CPU` usa a leitura do CCD/Tdie e `PKG` usa Package ou Tctl/Tdie; em outros modelos são usados Core Average/Core e Package com fallback seguro. A GPU exibe sua temperatura principal. Sensores indisponíveis são representados por `—`.
+
+Os quatro cartões principais exibem ainda a telemetria elétrica no formato `tensão | potência` (por exemplo, `1,24 V | 46,8 W`). Cada lado vem de um sensor real do respectivo componente; quando apenas uma leitura está disponível, o outro lado permanece como `—`. Não é feita estimativa de watts a partir de tensão isolada.
+
+O painel inferior de armazenamento inclui `Consumo monitorado`, com total e decomposição de CPU, GPU, RAM, SSD e placa-mãe (`MB`). Quando uma fonte digital expõe potência total, essa leitura direta tem prioridade. Caso contrário, a interface identifica o resultado como soma parcial dos componentes monitorados, distinta do consumo real na tomada. O prefixo `≈` identifica valores derivados de um par confiável de tensão e corrente (`V × A`) do mesmo trilho.
 
 Somente os valores térmicos recebem cor por faixa: verde abaixo de 60 °C, âmbar entre 60 °C e 79 °C e vermelho a partir de 80 °C.
 
@@ -53,7 +57,7 @@ O cabeçalho do Stress Test inclui duração global (30 s, 1 min, 5 min, 10 min,
 O subtítulo de cada cartão identifica o hardware real detectado, e não ferramentas de benchmark de referência: modelo da CPU, modelo da GPU, módulo de memória físico e unidade de armazenamento.
 
 ### Hardware
-Grade 3x2 de inventário: Processador, Placa de vídeo, Memória, Placa-mãe, Armazenamento e Térmico. Cada cartão apresenta pares chave/valor provenientes da telemetria real e os atualiza continuamente. O card da placa-mãe agrega os sensores do Super I/O ou controlador embarcado associado ao modelo identificado.
+Grade 3x2 de inventário: Processador, Placa de vídeo, Memória, Placa-mãe, Armazenamento e Térmico. Cada cartão apresenta pares chave/valor provenientes da telemetria real e os atualiza continuamente. O card da placa-mãe agrega os sensores do Super I/O ou controlador embarcado associado ao modelo identificado. O sétimo card, **FONTE**, fica logo após a Placa-mãe e mostra entrega, tomada ≈, eficiência ≈, uso ≈, tensão de entrada, temperaturas VRM/Case e ventoinha (ou o status de indisponibilidade).
 
 ### Relatórios
 Tabela única com colunas ID, Teste, Data, Duração, Pico térmico, Status e ações. A própria linha pode ser expandida e revela um painel integrado com seis métricas (carga média, clock médio, temperatura média, consumo de pico, throttling e erros) e um registro cronológico dos eventos. O botão PDF permanece independente.

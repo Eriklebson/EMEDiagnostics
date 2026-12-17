@@ -35,7 +35,8 @@ public sealed record HardwareSnapshot(
     double StorageFreeGb,
     double StorageTotalGb,
     IReadOnlyList<FanMetric> Fans,
-    IReadOnlyList<HardwareDeviceSnapshot> Devices)
+    IReadOnlyList<HardwareDeviceSnapshot> Devices,
+    string? PsuStatus = null)
 {
     public static HardwareSnapshot Empty { get; } = new(
         DateTimeOffset.Now,

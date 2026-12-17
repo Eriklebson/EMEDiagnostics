@@ -161,6 +161,17 @@ Padrão Cyber Dark herdado do ecossistema E.M.E:
 
 ## Histórico de Versões
 
+### v1.6.0 (2026-12-17) — Telemetria da fonte e elétrica na dashboard
+
+| Tipo | Mudança |
+|------|---------|
+| ⚡ Fonte (PSU) | Suporte a fontes digitais Corsair HXi/RMi (HX850i): entrega medida, tomada ≈, eficiência ≈, uso ≈, temperaturas e ventoinha na Dashboard e no Hardware |
+| 📊 Dashboard | Tensão e potência (`V \| W`) nos cards de CPU/GPU/RAM/SSD e painel Consumo monitorado com decomposição por componente |
+| 📄 PDF | Novo grupo **Fonte** (mín/méd/máx) renderizado como última seção dos relatórios |
+| 🛡️ Segurança | Exportação de PDF liberada no Controlled Folder Access do Defender, mantendo a proteção anti-ransomware ativa |
+| 🔧 Correções | Banco de hardware restaurado (WAL órfão) e build corrigido com Microsoft.WindowsAppSDK 1.8 (MSB4062) |
+| ⚙️ Build | 0 erros, 0 warnings. v1.6.0 |
+
 ### v1.5.2 (2026-08-05) — Limpeza de recursos legados
 
 | Tipo | Mudança |

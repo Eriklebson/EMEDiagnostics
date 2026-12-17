@@ -30,9 +30,20 @@ public sealed partial class MainWindow : Window
     private TextBlock? _dashboardMemoryValue;
     private TextBlock? _dashboardStorageValue;
     private TextBlock? _dashboardStorageDetail;
+    private TextBlock? _dashboardCpuElectricalValue;
+    private TextBlock? _dashboardGpuElectricalValue;
+    private TextBlock? _dashboardMemoryElectricalValue;
+    private TextBlock? _dashboardStorageElectricalValue;
     private TextBlock? _dashboardStorageUsedCapacity;
     private TextBlock? _dashboardStorageFreeCapacity;
     private TextBlock? _dashboardStorageTotalCapacity;
+    private TextBlock? _dashboardPowerTotal;
+    private TextBlock? _dashboardPowerBreakdown;
+    private TextBlock? _dashboardPowerNote;
+    private TextBlock? _dashboardPsuName;
+    private TextBlock? _dashboardPsuOutput;
+    private TextBlock? _dashboardPsuDetails;
+    private TextBlock? _dashboardPsuStatus;
     private ColumnDefinition? _dashboardStorageUsedBar;
     private ColumnDefinition? _dashboardStorageFreeBar;
     private MultiLineChart? _dashboardCpuChart;
@@ -54,10 +65,12 @@ public sealed partial class MainWindow : Window
     private DurationSelector? _gpuDurationSelector;
     private DurationSelector? _memoryDurationSelector;
     private DurationSelector? _storageDurationSelector;
-    private TimeSpan _cpuSelectedDuration = TimeSpan.FromMinutes(1);
+private TimeSpan _cpuSelectedDuration = TimeSpan.FromMinutes(1);
     private TimeSpan _gpuSelectedDuration = TimeSpan.FromMinutes(1);
     private TimeSpan _memorySelectedDuration = TimeSpan.FromMinutes(1);
     private TimeSpan _storageSelectedDuration = TimeSpan.FromMinutes(1);
+    private Dictionary<string, TextBlock>? _cpuFanReadouts;
+    private Dictionary<string, TextBlock>? _gpuFanReadouts;
     private string _dashboardStructureSignature = string.Empty;
     private TextBlock? _cpuStressState;
     private TextBlock? _cpuStressMetrics;
@@ -189,9 +202,10 @@ public sealed partial class MainWindow : Window
         _gpuTelemetryChart?.AddSample(_viewModel.Snapshot, isGpu: true);
         _memoryTelemetryChart?.AddSample(_viewModel.Snapshot, isMemory: true);
         _storageTelemetryChart?.AddSample(_viewModel.Snapshot, isStorage: true);
-        AddStressChartSamples(_viewModel.Snapshot);
+AddStressChartSamples(_viewModel.Snapshot);
         UpdateStressHardwareStats(_viewModel.Snapshot);
         UpdateStressTimers();
+        UpdateFanReadouts(_viewModel.Snapshot);
     }
 
     private void ChartTimerLoopAsync(CancellationToken ct)
@@ -308,20 +322,25 @@ public sealed partial class MainWindow : Window
         var page = Page("Dashboard", "Telemetria consolidada da estação de trabalho. Atualização a cada 1,2s.", "SISTEMA  ·  ONLINE", true);
 
         var metrics = new Grid { ColumnSpacing = 16, Margin = new Thickness(0, 0, 0, 0) };
-        var cpuMetric = DashboardMetricCard(metrics, 0, "CPU", s.Cpu.Name, Pct(s.Cpu.Usage), "\uE950", DesignTokens.Accent, $"{Environment.ProcessorCount / 2}C/{Environment.ProcessorCount}T",
+        var cpuMetric = DashboardMetricCard(metrics, 0, "CPU", s.Cpu.Name, Pct(s.Cpu.Usage), "\uE950", DesignTokens.Accent, $"{Environment.ProcessorCount / 2}C/{Environment.ProcessorCount}T", ElectricalSummary(CpuElectrical(s)),
             [new("CPU", CpuDisplayTemperature(s)), new("PKG", CpuPackageTemperature(s))]);
         _dashboardCpuValue = cpuMetric.Value;
+        _dashboardCpuElectricalValue = cpuMetric.Electrical;
         _dashboardCpuTemperatureValue = cpuMetric.TemperatureValues.ElementAtOrDefault(0);
         _dashboardCpuPackageTemperatureValue = cpuMetric.TemperatureValues.ElementAtOrDefault(1);
-        var gpuMetric = DashboardMetricCard(metrics, 1, "GPU", s.Gpu.Name, Pct(s.Gpu.Usage), "\uE7F4", DesignTokens.Info, "Carga gráfica atual",
+        var gpuMetric = DashboardMetricCard(metrics, 1, "GPU", s.Gpu.Name, Pct(s.Gpu.Usage), "\uE7F4", DesignTokens.Info, "Carga gráfica atual", ElectricalSummary(GpuElectrical(s)),
             [new("GPU", s.Gpu.Temperature)]);
         _dashboardGpuValue = gpuMetric.Value;
+        _dashboardGpuElectricalValue = gpuMetric.Electrical;
         _dashboardGpuTemperatureValue = gpuMetric.TemperatureValues.ElementAtOrDefault(0);
         var memoryPercent = s.MemoryTotalGb > 0 ? s.MemoryUsedGb / s.MemoryTotalGb * 100 : 0;
-        _dashboardMemoryValue = DashboardMetricCard(metrics, 2, "MEMÓRIA", $"/ {s.MemoryTotalGb:F0} GB", $"{s.MemoryUsedGb:F1}", "\uE93B", DesignTokens.Text, $"{memoryPercent:F0}% em uso").Value;
-        var storageMetric = DashboardMetricCard(metrics, 3, "DISCO (SSD)", StorageDeviceName(s), Temp(s.StorageTemperature), "\uE7C3", TemperatureBrush(s.StorageTemperature), StorageTransferSummary(s));
+        var memoryMetric = DashboardMetricCard(metrics, 2, "MEMÓRIA", $"/ {s.MemoryTotalGb:F0} GB", $"{s.MemoryUsedGb:F1}", "\uE93B", DesignTokens.Text, $"{memoryPercent:F0}% em uso", ElectricalSummary(MemoryElectrical(s)));
+        _dashboardMemoryValue = memoryMetric.Value;
+        _dashboardMemoryElectricalValue = memoryMetric.Electrical;
+        var storageMetric = DashboardMetricCard(metrics, 3, "DISCO (SSD)", StorageDeviceName(s), Temp(s.StorageTemperature), "\uE7C3", TemperatureBrush(s.StorageTemperature), StorageTransferSummary(s), ElectricalSummary(StorageElectrical(s)));
         _dashboardStorageValue = storageMetric.Value;
         _dashboardStorageDetail = storageMetric.Detail;
+        _dashboardStorageElectricalValue = storageMetric.Electrical;
         void LayoutMetrics(double width)
         {
             var columns = width >= 960 ? 4 : width >= 320 ? 2 : 1;
@@ -392,8 +411,10 @@ public sealed partial class MainWindow : Window
     }
 
     private readonly record struct DashboardTemperature(string Label, double? Value);
+    private readonly record struct ElectricalValues(double? Voltage, double? Power, bool PowerCalculated = false);
+    private readonly record struct PowerReading(double? Value, bool Calculated = false);
 
-    private static (TextBlock Value, IReadOnlyList<TextBlock> TemperatureValues, TextBlock Detail) DashboardMetricCard(Grid grid, int column, string title, string name, string value, string glyph, Brush valueColor, string detail, IReadOnlyList<DashboardTemperature>? temperatures = null)
+    private static (TextBlock Value, IReadOnlyList<TextBlock> TemperatureValues, TextBlock Detail, TextBlock Electrical) DashboardMetricCard(Grid grid, int column, string title, string name, string value, string glyph, Brush valueColor, string detail, string electrical, IReadOnlyList<DashboardTemperature>? temperatures = null)
     {
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -439,13 +460,15 @@ public sealed partial class MainWindow : Window
         stack.Children.Add(header);
         stack.Children.Add(valueRow);
         stack.Children.Add(new TextBlock { Text = name, FontSize = 11, Foreground = DesignTokens.Muted, TextTrimming = TextTrimming.CharacterEllipsis });
+        var electricalText = new TextBlock { Text = electrical, FontFamily = new FontFamily("Consolas"), FontSize = 11, Foreground = DesignTokens.Text, TextTrimming = TextTrimming.CharacterEllipsis };
+        stack.Children.Add(electricalText);
         var detailText = new TextBlock { Text = detail, FontSize = 10, Foreground = DesignTokens.Muted, TextTrimming = TextTrimming.CharacterEllipsis };
         stack.Children.Add(detailText);
         var card = Card(stack);
-        card.MinHeight = 130;
+        card.MinHeight = 150;
         Grid.SetColumn(card, column);
         grid.Children.Add(card);
-        return (valueText, temperatureValues, detailText);
+        return (valueText, temperatureValues, detailText, electricalText);
     }
 
     private StackPanel BuildStorageSummary(HardwareSnapshot snapshot)
@@ -471,6 +494,24 @@ public sealed partial class MainWindow : Window
         _dashboardStorageFreeCapacity = AddStorageCapacity(capacities, 1, "LIVRE");
         _dashboardStorageTotalCapacity = AddStorageCapacity(capacities, 2, "TOTAL");
         stack.Children.Add(capacities);
+        stack.Children.Add(new Border { Height = 1, Background = DesignTokens.Border, Margin = new Thickness(0, 2, 0, 0) });
+        stack.Children.Add(new TextBlock { Text = "CONSUMO MONITORADO", FontFamily = new FontFamily("Consolas"), FontSize = 9, CharacterSpacing = 100, Foreground = DesignTokens.Muted });
+        _dashboardPowerTotal = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 24, FontWeight = FontWeights.Bold, Foreground = DesignTokens.Warning };
+        _dashboardPowerBreakdown = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 10, Foreground = DesignTokens.Text, TextWrapping = TextWrapping.Wrap };
+        _dashboardPowerNote = new TextBlock { FontSize = 9, Foreground = DesignTokens.Muted, TextWrapping = TextWrapping.Wrap };
+        stack.Children.Add(_dashboardPowerTotal);
+        stack.Children.Add(_dashboardPowerBreakdown);
+        stack.Children.Add(_dashboardPowerNote);
+        stack.Children.Add(new Border { Height = 1, Background = DesignTokens.Border, Margin = new Thickness(0, 6, 0, 0) });
+        stack.Children.Add(new TextBlock { Text = "FONTE", FontFamily = new FontFamily("Consolas"), FontSize = 9, CharacterSpacing = 100, Foreground = DesignTokens.Muted });
+        _dashboardPsuName = new TextBlock { FontSize = 11, Foreground = DesignTokens.Text, TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
+        _dashboardPsuOutput = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Accent, Visibility = Visibility.Collapsed };
+        _dashboardPsuDetails = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 10, Foreground = DesignTokens.Text, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        _dashboardPsuStatus = new TextBlock { FontSize = 9, Foreground = DesignTokens.Warning, TextWrapping = TextWrapping.Wrap };
+        stack.Children.Add(_dashboardPsuName);
+        stack.Children.Add(_dashboardPsuOutput);
+        stack.Children.Add(_dashboardPsuDetails);
+        stack.Children.Add(_dashboardPsuStatus);
         UpdateStorageSummary(snapshot);
         return stack;
     }
@@ -498,6 +539,7 @@ public sealed partial class MainWindow : Window
         _dashboardStorageTotalCapacity?.SetValue(TextBlock.TextProperty, Capacity(total));
         if (_dashboardStorageUsedBar != null) _dashboardStorageUsedBar.Width = new GridLength(Math.Max(used, 0.1), GridUnitType.Star);
         if (_dashboardStorageFreeBar != null) _dashboardStorageFreeBar.Width = new GridLength(Math.Max(free, 0.1), GridUnitType.Star);
+        UpdatePowerSummary(snapshot);
     }
 
     private void SeedDashboardCharts(HardwareSnapshot snapshot)
@@ -797,6 +839,10 @@ public sealed partial class MainWindow : Window
         _dashboardMemoryValue?.SetValue(TextBlock.TextProperty, $"{snapshot.MemoryUsedGb:F1}");
         SetTemperatureText(_dashboardStorageValue, snapshot.StorageTemperature);
         _dashboardStorageDetail?.SetValue(TextBlock.TextProperty, StorageTransferSummary(snapshot));
+        _dashboardCpuElectricalValue?.SetValue(TextBlock.TextProperty, ElectricalSummary(CpuElectrical(snapshot)));
+        _dashboardGpuElectricalValue?.SetValue(TextBlock.TextProperty, ElectricalSummary(GpuElectrical(snapshot)));
+        _dashboardMemoryElectricalValue?.SetValue(TextBlock.TextProperty, ElectricalSummary(MemoryElectrical(snapshot)));
+        _dashboardStorageElectricalValue?.SetValue(TextBlock.TextProperty, ElectricalSummary(StorageElectrical(snapshot)));
         UpdateStorageSummary(snapshot);
         AddDashboardChartSamples(snapshot);
     }
@@ -1280,6 +1326,251 @@ public sealed partial class MainWindow : Window
 
     private static string StorageTransferSummary(HardwareSnapshot snapshot) =>
         $"Leitura {TransferRate(snapshot.StorageReadMBs)}  ·  Escrita {TransferRate(snapshot.StorageWriteMBs)}";
+
+    private static ElectricalValues CpuElectrical(HardwareSnapshot snapshot)
+    {
+        var sensors = SensorsForDeviceType(snapshot, "Cpu").ToArray();
+        return new ElectricalValues(
+            BestSensorValue(sensors, "Voltage", "Core (SVI2 TFN)", "CPU Core", "Vcore", "Core"),
+            snapshot.Cpu.Power ?? BestSensorValue(sensors, "Power", "Package", "CPU"));
+    }
+
+    private static ElectricalValues GpuElectrical(HardwareSnapshot snapshot)
+    {
+        var sensors = snapshot.Devices
+            .Where(device => device.Type.StartsWith("Gpu", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(device => device.Sensors)
+            .ToArray();
+        return new ElectricalValues(
+            BestSensorValue(sensors, "Voltage", "GPU Core", "Core", "GPU"),
+            BestSensorValue(sensors, "Power", "Total Board", "Board Power Draw", "GPU Board", "GPU Package", "Package") ?? snapshot.Gpu.Power);
+    }
+
+    private static ElectricalValues MemoryElectrical(HardwareSnapshot snapshot)
+    {
+        var sensors = snapshot.Devices
+            .Where(device => device.Type.Equals("Memory", StringComparison.OrdinalIgnoreCase)
+                || device.Type.Equals("Motherboard", StringComparison.OrdinalIgnoreCase)
+                || device.Type.Equals("SuperIO", StringComparison.OrdinalIgnoreCase)
+                || device.Type.Equals("EmbeddedController", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(device => device.Sensors)
+            .Where(sensor => sensor.Name.Contains("DRAM", StringComparison.OrdinalIgnoreCase)
+                || sensor.Name.Contains("DIMM", StringComparison.OrdinalIgnoreCase)
+                || sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase)
+                || sensor.Name.Contains("VDDQ", StringComparison.OrdinalIgnoreCase)
+                || sensor.Name.Contains("VDDIO", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        var power = SumDevicePowerReading(snapshot.Devices.Where(IsPhysicalMemoryDevice), "Total", "DRAM", "DIMM", "Memory");
+        return new ElectricalValues(
+            BestSensorValue(sensors, "Voltage", "DRAM", "DIMM", "Memory", "VDDQ", "VDDIO"),
+            power.Value,
+            power.Calculated);
+    }
+
+    private static ElectricalValues StorageElectrical(HardwareSnapshot snapshot)
+    {
+        var sensors = snapshot.Devices
+            .Where(device => device.Type.Contains("Storage", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(device => device.Sensors)
+            .ToArray();
+        var power = SumDevicePowerReading(snapshot.Devices.Where(device => device.Type.Contains("Storage", StringComparison.OrdinalIgnoreCase)), "Total", "Drive", "Storage", "Power");
+        return new ElectricalValues(
+            BestSensorValue(sensors, "Voltage", "Drive", "Input", "Storage"),
+            power.Value,
+            power.Calculated);
+    }
+
+    private void UpdatePowerSummary(HardwareSnapshot snapshot)
+    {
+        if (_dashboardPowerTotal == null || _dashboardPowerBreakdown == null || _dashboardPowerNote == null) return;
+
+        var psu = PsuMetrics.Read(snapshot);
+        UpdatePsuBlock(psu);
+
+        var psuDevices = snapshot.Devices.Where(device =>
+            device.Type.Equals("Psu", StringComparison.OrdinalIgnoreCase)
+            || device.Type.Contains("PowerSupply", StringComparison.OrdinalIgnoreCase)
+            || device.Name.Contains("Power Supply", StringComparison.OrdinalIgnoreCase)
+            || device.Name.Contains(" PSU", StringComparison.OrdinalIgnoreCase));
+        var directPsu = psu.OutputWatts ?? SumDevicePower(psuDevices, "Total watts", "Total Output", "Total Power", "Input Power", "Power");
+        if (directPsu.HasValue)
+        {
+            _dashboardPowerTotal.Text = $"{directPsu:F1} W";
+            _dashboardPowerBreakdown.Text = psu.Name ?? "Leitura total fornecida diretamente pela fonte";
+            _dashboardPowerNote.Text = psu.OutputWatts.HasValue
+                ? "Entrega medida pela fonte; ≈ no bloco FONTE é estimado pela curva 80+ Platinum."
+                : "Inclui somente o que a telemetria interna da fonte informa.";
+            return;
+        }
+
+        var memory = MemoryElectrical(snapshot);
+        var storage = StorageElectrical(snapshot);
+        var motherboard = MotherboardAuxiliaryPower(snapshot);
+        var components = new (string Label, double? Power, bool Calculated)[]
+        {
+            ("CPU", CpuElectrical(snapshot).Power, false),
+            ("GPU", GpuElectrical(snapshot).Power, false),
+            ("RAM", memory.Power, memory.PowerCalculated),
+            ("SSD", storage.Power, storage.PowerCalculated),
+            ("MB", motherboard.Value, motherboard.Calculated)
+        };
+        var measured = components.Where(component => component.Power.HasValue).ToArray();
+        var includesCalculated = measured.Any(component => component.Calculated);
+        _dashboardPowerTotal.Text = measured.Length > 0 ? $"{(includesCalculated ? "≈" : string.Empty)}{measured.Sum(component => component.Power!.Value):F1} W" : "—";
+        _dashboardPowerBreakdown.Text = string.Join("  ·  ", components.Select(component =>
+            $"{component.Label} {(component.Power.HasValue ? $"{(component.Calculated ? "≈" : string.Empty)}{component.Power:F1} W" : "—")}"));
+        _dashboardPowerNote.Text = "Soma parcial: ≈ indica V × A; não representa o consumo na tomada.";
+    }
+
+    private void UpdatePsuBlock(PsuReadings psu)
+    {
+        if (_dashboardPsuName is null || _dashboardPsuOutput is null || _dashboardPsuDetails is null || _dashboardPsuStatus is null) return;
+
+        var present = psu.Name is not null;
+        _dashboardPsuName.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+        _dashboardPsuOutput.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+        _dashboardPsuDetails.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+
+        if (present)
+        {
+            _dashboardPsuName.Text = psu.Name;
+            _dashboardPsuOutput.Text = psu.OutputWatts.HasValue ? $"Entrega {psu.OutputWatts:F1} W" : "Entrega —";
+            var summary = new[]
+            {
+                psu.WallWatts.HasValue ? $"Tomada ≈ {psu.WallWatts:F1} W" : "Tomada —",
+                psu.EfficiencyPercent.HasValue ? $"Eficiência ≈ {psu.EfficiencyPercent:F0} %" : "Eficiência —",
+                psu.LoadPercent.HasValue ? $"Uso ≈ {psu.LoadPercent:F0} %" : "Uso —"
+            };
+            var thermals = new[]
+            {
+                psu.InputVolts.HasValue ? $"Entrada {psu.InputVolts:F0} V" : "Entrada —",
+                psu.VrmTemperature.HasValue ? $"VRM {psu.VrmTemperature:F0} °C" : "VRM —",
+                psu.CaseTemperature.HasValue ? $"Case {psu.CaseTemperature:F0} °C" : "Case —",
+                psu.FanRpm.HasValue ? $"Fan {psu.FanRpm:F0} RPM" : "Fan —"
+            };
+            _dashboardPsuDetails.Text = $"{string.Join("  ·  ", summary)}{Environment.NewLine}{string.Join("  ·  ", thermals)}";
+        }
+
+        var showStatus = !present || !string.Equals(psu.Status, "ok", StringComparison.OrdinalIgnoreCase);
+        _dashboardPsuStatus.Visibility = showStatus ? Visibility.Visible : Visibility.Collapsed;
+        if (showStatus) _dashboardPsuStatus.Text = psu.Status;
+    }
+
+    private static bool IsPhysicalMemoryDevice(HardwareDeviceSnapshot device) =>
+        device.Type.Equals("Memory", StringComparison.OrdinalIgnoreCase)
+        && !device.Name.Contains("Virtual Memory", StringComparison.OrdinalIgnoreCase)
+        && !device.Name.Contains("Total Memory", StringComparison.OrdinalIgnoreCase);
+
+    private static double? SumDevicePower(IEnumerable<HardwareDeviceSnapshot> devices, params string[] preferredNames)
+    {
+        var readings = devices
+            .Select(device => BestSensorValue(device.Sensors, "Power", preferredNames))
+            .Where(value => value.HasValue)
+            .Select(value => value!.Value)
+            .ToArray();
+        return readings.Length > 0 ? readings.Sum() : null;
+    }
+
+    private static PowerReading SumDevicePowerReading(IEnumerable<HardwareDeviceSnapshot> devices, params string[] preferredNames)
+    {
+        var total = 0d;
+        var found = false;
+        var calculated = false;
+        foreach (var device in devices)
+        {
+            var direct = BestSensorValue(device.Sensors, "Power", preferredNames);
+            if (direct.HasValue)
+            {
+                total += direct.Value;
+                found = true;
+                continue;
+            }
+
+            var fallback = CalculatePowerFromPairs(device.Sensors);
+            if (!fallback.HasValue) continue;
+            total += fallback.Value;
+            found = true;
+            calculated = true;
+        }
+        return new PowerReading(found ? total : null, calculated);
+    }
+
+    private static PowerReading MotherboardAuxiliaryPower(HardwareSnapshot snapshot)
+    {
+        var devices = snapshot.Devices.Where(device =>
+            device.Type.Equals("Motherboard", StringComparison.OrdinalIgnoreCase)
+            || device.Type.Equals("SuperIO", StringComparison.OrdinalIgnoreCase)
+            || device.Type.Equals("EmbeddedController", StringComparison.OrdinalIgnoreCase));
+        var total = 0d;
+        var found = false;
+        foreach (var device in devices)
+        {
+            var eligible = device.Sensors.Where(sensor => !IsOverlappingRail(sensor.Name)).ToArray();
+            var calculated = CalculatePowerFromPairs(eligible);
+            if (!calculated.HasValue) continue;
+            total += calculated.Value;
+            found = true;
+        }
+        return new PowerReading(found ? total : null, found);
+    }
+
+    private static bool IsOverlappingRail(string name) =>
+        name.Contains("CPU", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Vcore", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("SoC", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("DRAM", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("DIMM", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Memory", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("GPU", StringComparison.OrdinalIgnoreCase);
+
+    private static double? CalculatePowerFromPairs(IEnumerable<SensorMetric> sensors)
+    {
+        var voltages = sensors.Where(sensor => sensor.Type.Equals("Voltage", StringComparison.OrdinalIgnoreCase) && sensor.Value > 0).ToArray();
+        var currents = sensors.Where(sensor => sensor.Type.Equals("Current", StringComparison.OrdinalIgnoreCase) && sensor.Value > 0).ToArray();
+        if (voltages.Length == 0 || currents.Length == 0) return null;
+
+        var total = 0d;
+        var matched = 0;
+        foreach (var current in currents)
+        {
+            var key = ElectricalRailKey(current.Name);
+            var voltage = voltages.FirstOrDefault(candidate => ElectricalRailKey(candidate.Name).Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (voltage?.Value is not double volts || current.Value is not double amps) continue;
+            total += volts * amps;
+            matched++;
+        }
+        if (matched > 0) return total;
+        if (voltages.Length == 1 && currents.Length == 1) return voltages[0].Value!.Value * currents[0].Value!.Value;
+        return null;
+    }
+
+    private static string ElectricalRailKey(string name)
+    {
+        var key = name;
+        foreach (var removable in new[] { "Voltage", "Current", "Input", "Output", "Tensão", "Corrente" })
+            key = key.Replace(removable, string.Empty, StringComparison.OrdinalIgnoreCase);
+        return new string(key.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+    }
+
+    private static IEnumerable<SensorMetric> SensorsForDeviceType(HardwareSnapshot snapshot, string type) => snapshot.Devices
+        .Where(device => device.Type.Equals(type, StringComparison.OrdinalIgnoreCase))
+        .SelectMany(device => device.Sensors);
+
+    private static double? BestSensorValue(IEnumerable<SensorMetric> sensors, string type, params string[] preferredNames)
+    {
+        var available = sensors
+            .Where(sensor => sensor.Type.Equals(type, StringComparison.OrdinalIgnoreCase) && sensor.Value.HasValue)
+            .ToArray();
+        foreach (var preferredName in preferredNames)
+        {
+            var match = available.FirstOrDefault(sensor => sensor.Name.Contains(preferredName, StringComparison.OrdinalIgnoreCase));
+            if (match?.Value is double value) return value;
+        }
+        return available.FirstOrDefault()?.Value;
+    }
+
+    private static string ElectricalSummary(ElectricalValues values) =>
+        $"{(values.Voltage.HasValue ? $"{values.Voltage:F2} V" : "—")} | {(values.Power.HasValue ? $"{(values.PowerCalculated ? "≈" : string.Empty)}{values.Power:F1} W" : "—")}";
 
     private static string TransferRate(double? value) => value.HasValue ? $"{value:F1} MB/s" : "—";
 
@@ -1800,9 +2091,11 @@ public sealed partial class MainWindow : Window
             _cpuSelectedDuration = duration.Value;
             await _viewModel.StartCpuStressAsync(duration.Value);
         };
-        _cpuStressStop.Click += (_, _) => _viewModel.StopCpuStress();
+_cpuStressStop.Click += (_, _) => _viewModel.StopCpuStress();
+        _cpuFanReadouts = new Dictionary<string, TextBlock>();
+        var cpuFanCard = BuildFanCard(_cpuFanReadouts, ["CPU FAN", "OPT FAN"]);
         _cpuStressStats = AddStressVisualCard(grid, 0, 0, "CPU Stress", snapshot.Cpu.Name, "\uE950", DesignTokens.Accent,
-            [("usage", "USO", "#42D286"), ("cpuTemp", "TEMP CPU", "#FFB21C"), ("pkgTemp", "TEMP PKG", "#FF5C6C")], _compactCpuStressChart, _cpuStressState, _cpuStressTime, _cpuDurationSelector.Root, _cpuStressStart, _cpuStressStop);
+            [("usage", "USO", "#42D286"), ("cpuTemp", "TEMP CPU", "#FFB21C"), ("pkgTemp", "TEMP PKG", "#FF5C6C")], _compactCpuStressChart, _cpuStressState, _cpuStressTime, _cpuDurationSelector.Root, _cpuStressStart, _cpuStressStop, cpuFanCard);
 
         _gpuStressStart = SecondaryButton("▷  Iniciar");
         _gpuStressStop = SecondaryButton("□  Parar");
@@ -1815,9 +2108,11 @@ public sealed partial class MainWindow : Window
             _gpuSelectedDuration = duration.Value;
             await _viewModel.StartGpuStressAsync(duration.Value);
         };
-        _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
+_gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
+        _gpuFanReadouts = new Dictionary<string, TextBlock>();
+        var gpuFanCard = BuildFanCard(_gpuFanReadouts, ["GPU FAN"]);
         _gpuStressStats = AddStressVisualCard(grid, 1, 0, "GPU Stress", snapshot.Gpu.Name, "\uE7F4", DesignTokens.Info,
-            [("usage", "USO", "#43A8E5"), ("temperature", "TEMP GPU", "#FFB21C"), ("vramTotal", "TOTAL", "#A970FF"), ("vramUsed", "USO", "#FF7B43"), ("vramFree", "LIVRE", "#42D286")], _compactGpuStressChart, _gpuStressState, _gpuStressTime, _gpuDurationSelector.Root, _gpuStressStart, _gpuStressStop);
+            [("usage", "USO", "#43A8E5"), ("temperature", "TEMP GPU", "#FFB21C"), ("vramTotal", "TOTAL", "#A970FF"), ("vramUsed", "USO", "#FF7B43"), ("vramFree", "LIVRE", "#42D286")], _compactGpuStressChart, _gpuStressState, _gpuStressTime, _gpuDurationSelector.Root, _gpuStressStart, _gpuStressStop, gpuFanCard);
 
         _memoryStressStart = SecondaryButton("▷  Iniciar");
         _memoryStressStop = SecondaryButton("□  Parar");
@@ -1855,6 +2150,7 @@ public sealed partial class MainWindow : Window
         grid.SizeChanged += (_, eventArgs) => LayoutStress(eventArgs.NewSize.Width);
         LayoutStress(1200);
         page.Children.Add(grid);
+        UpdateFanReadouts(snapshot);
         UpdateCpuStressUi();
         UpdateGpuStressUi();
         UpdateMemoryStressUi();
@@ -1867,7 +2163,7 @@ public sealed partial class MainWindow : Window
 
     private static IReadOnlyDictionary<string, TextBlock> AddStressVisualCard(Grid grid, int column, int row, string title, string subtitle, string glyph, Brush color,
         IReadOnlyList<(string Key, string Label, string Color)> statDefinitions, MultiLineChart chart, TextBlock state, TextBlock time,
-        StackPanel durationControl, Button start, Button stop)
+        StackPanel durationControl, Button start, Button stop, UIElement? fanCard = null)
     {
         var header = new Grid { ColumnSpacing = 12 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1931,8 +2227,9 @@ public sealed partial class MainWindow : Window
             stats.Children.Add(vramSurface);
         }
 
-        var stack = new StackPanel { Spacing = 14 };
+var stack = new StackPanel { Spacing = 14 };
         stack.Children.Add(header);
+        if (fanCard != null) stack.Children.Add(fanCard);
         stack.Children.Add(stats);
         stack.Children.Add(chart);
         stack.Children.Add(time);
@@ -2248,6 +2545,10 @@ public sealed partial class MainWindow : Window
         stack.Children.Add(new TextBlock { Text = test.Title, FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Text });
         stack.Children.Add(new TextBlock { Text = test.Description, TextWrapping = TextWrapping.Wrap, Foreground = DesignTokens.Muted, MinHeight = 42 });
 
+        _cpuFanReadouts = new Dictionary<string, TextBlock>();
+        stack.Children.Add(BuildFanCard(_cpuFanReadouts, ["CPU FAN", "OPT FAN"]));
+        UpdateFanReadouts(_viewModel.Snapshot);
+
         var (durationRow, getCpuDuration) = CreateDurationSelector();
         stack.Children.Add(new TextBlock { Text = "DURAÇÃO", CharacterSpacing = 100, FontSize = 9, Foreground = DesignTokens.Muted });
         stack.Children.Add(durationRow);
@@ -2325,10 +2626,58 @@ public sealed partial class MainWindow : Window
         _cpuStressMetrics.Text = metrics is null
             ? $"{Environment.ProcessorCount} processadores lógicos disponíveis"
             : $"{metrics.Elapsed:mm\\:ss} / {metrics.Duration:mm\\:ss}  •  {metrics.ActiveWorkers} workers  •  {metrics.ProgressPercent:0.0}%";
-        _cpuStressStart.IsEnabled = !running && _viewModel.CombinedStressStatus != StressStatus.Running;
+_cpuStressStart.IsEnabled = !running && _viewModel.CombinedStressStatus != StressStatus.Running;
         _cpuStressStop.IsEnabled = running;
         _cpuDurationSelector?.SetEnabled(!running && !cancelling && _viewModel.CombinedStressStatus is not (StressStatus.Running or StressStatus.Cancelling));
     }
+
+    private static Border BuildFanCard(Dictionary<string, TextBlock> readouts, string[] labels)
+    {
+        var grid = new Grid { ColumnSpacing = 16, HorizontalAlignment = HorizontalAlignment.Stretch };
+        for (var i = 0; i < labels.Length; i++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var stack = new StackPanel { Spacing = 2 };
+            stack.Children.Add(new TextBlock { Text = labels[i], FontSize = 9, CharacterSpacing = 100, Foreground = DesignTokens.Muted });
+            var value = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Accent };
+            readouts[labels[i]] = value;
+            stack.Children.Add(value);
+            Grid.SetColumn(stack, i);
+            grid.Children.Add(stack);
+        }
+        return new Border
+        {
+            Background = DesignTokens.Inset,
+            BorderBrush = DesignTokens.Border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 10, 14, 10),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = grid
+        };
+    }
+
+    private void UpdateFanReadouts(HardwareSnapshot snapshot)
+    {
+        if (_cpuFanReadouts != null && _cpuFanReadouts.Count > 0)
+        {
+            var cpuFans = snapshot.Fans.Where(fan => fan.Category.Equals("CPU", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var cpu = FindFan(cpuFans, "CPU Fan", "CPU_FAN");
+            var opt = FindFan(cpuFans, "CPU Optional", "CPU OPT", "CPU_OPT");
+            if (_cpuFanReadouts.TryGetValue("CPU FAN", out var cpuCell)) cpuCell.Text = cpu != null ? $"{cpu.Rpm:F0} RPM" : "Sem sensor";
+            if (_cpuFanReadouts.TryGetValue("OPT FAN", out var optCell)) optCell.Text = opt != null ? $"{opt.Rpm:F0} RPM" : "Sem sensor";
+        }
+        if (_gpuFanReadouts != null && _gpuFanReadouts.Count > 0)
+        {
+            var gpuFans = snapshot.Fans.Where(fan => !fan.Category.Equals("CPU", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var gpu = gpuFans.ElementAtOrDefault(0);
+            if (_gpuFanReadouts.TryGetValue("GPU FAN", out var gpuCell)) gpuCell.Text = gpu != null ? $"{gpu.Rpm:F0} RPM" : "Sem sensor";
+        }
+    }
+
+    private static FanMetric? FindFan(IEnumerable<FanMetric> fans, params string[] aliases) =>
+        fans.FirstOrDefault(fan => aliases.Any(alias => fan.Name.Contains(alias, StringComparison.OrdinalIgnoreCase)));
 
     private Border GpuStressCard(StressTestDefinition test)
     {
@@ -2349,6 +2698,10 @@ public sealed partial class MainWindow : Window
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap
         });
+
+        _gpuFanReadouts = new Dictionary<string, TextBlock>();
+        stack.Children.Add(BuildFanCard(_gpuFanReadouts, ["GPU FAN"]));
+        UpdateFanReadouts(_viewModel.Snapshot);
 
         _gpuStressState = new TextBlock { Foreground = DesignTokens.Text, FontWeight = FontWeights.SemiBold };
         _gpuStressMetrics = new TextBlock { Foreground = DesignTokens.Muted, FontFamily = new FontFamily("Consolas"), FontSize = 11, TextWrapping = TextWrapping.Wrap };
@@ -2692,6 +3045,8 @@ public sealed partial class MainWindow : Window
         AddInventoryCard(grid, 1, 0, "PLACA DE VÍDEO", s.Gpu.Name, "\uE7F4", gpuRows, _hardwareValueTexts, "gpu");
         AddInventoryCard(grid, 2, 0, "MEMÓRIA", "Memória RAM", "\uE93B", memoryRows, _hardwareValueTexts, "memory");
         AddInventoryCard(grid, 0, 1, "PLACA-MÃE", motherboard?.Name ?? "Não identificada", "\uE950", boardRows, _hardwareValueTexts, "board");
+        var psu = PsuMetrics.Read(s);
+        AddInventoryCard(grid, 1, 1, "FONTE", psu.Name ?? psu.Status, "", PsuInventoryRows(psu), _hardwareValueTexts, "psu");
         AddInventoryCard(grid, 1, 1, "ARMAZENAMENTO", storageDevice?.Name ?? "Unidade do sistema", "\uE7C3", storageRows, _hardwareValueTexts, "storage");
         AddInventoryCard(grid, 2, 1, "TÉRMICO", "Refrigeração", "\uE9CA", coolingRows, _hardwareValueTexts, "cooling");
         void LayoutHardware(double width) => ArrangeResponsive(grid, width >= 960 ? 3 : width >= 448 ? 2 : 1);
@@ -2728,6 +3083,7 @@ public sealed partial class MainWindow : Window
         UpdateInventoryValues("memory", memoryRows);
         UpdateInventoryValues("board", DeviceRows(MotherboardDevice(snapshot)));
         UpdateInventoryValues("storage", DeviceRows(snapshot.Devices.FirstOrDefault(device => device.Type.Contains("Storage", StringComparison.OrdinalIgnoreCase))));
+        UpdateInventoryValues("psu", PsuInventoryRows(PsuMetrics.Read(snapshot)));
         UpdateInventoryValues("cooling", snapshot.Fans.Take(4).Select(fan => (fan.Name, $"{fan.Rpm:F0} RPM")));
     }
 
@@ -2771,6 +3127,18 @@ public sealed partial class MainWindow : Window
         .Take(4)
         .Select(sensor => (sensor.Name, FormatSensorValue(sensor.Value, sensor.Unit)))
         .ToArray() ?? [("Status", "Não disponível")];
+
+    private static (string, string)[] PsuInventoryRows(PsuReadings psu) =>
+    [
+        ("Entrega", psu.OutputWatts.HasValue ? $"{psu.OutputWatts:F1} W" : "—"),
+        ("Tomada ≈", psu.WallWatts.HasValue ? $"{psu.WallWatts:F1} W" : "—"),
+        ("Eficiência ≈", psu.EfficiencyPercent.HasValue ? $"{psu.EfficiencyPercent:F0} %" : "—"),
+        ("Uso ≈", psu.LoadPercent.HasValue ? $"{psu.LoadPercent:F0} %" : "—"),
+        ("Entrada", psu.InputVolts.HasValue ? $"{psu.InputVolts:F0} V" : "—"),
+        ("VRM", Temp(psu.VrmTemperature)),
+        ("Case", Temp(psu.CaseTemperature)),
+        ("Ventoinha", psu.FanRpm.HasValue ? $"{psu.FanRpm:F0} RPM" : "—")
+    ];
 
     private static void AddInventoryCard(Grid grid, int column, int row, string title, string name, string glyph,
         IEnumerable<(string Label, string Value)> values, IDictionary<string, TextBlock> valueTexts, string keyPrefix)

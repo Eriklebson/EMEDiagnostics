@@ -1,17 +1,24 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using EME.Diagnostics.Core.Models;
 using EME.Diagnostics.Core.Services;
 using EME.HardwareDatabase.Services;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.Hardware.Psu.Corsair;
 
 namespace EME.Diagnostics.Hardware;
 
 public sealed class LibreHardwareMonitorService : IHardwareMonitor
 {
+    private static readonly TimeSpan PsuRetryInterval = TimeSpan.FromSeconds(30);
     private readonly Computer _computer;
     private readonly HardwareMappingResolver _mapping = new();
     private readonly CpuSensorMappingResolver _cpuMapping = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private CorsairPsuGroup? _psuGroup;
+    private DateTimeOffset _psuNextAttempt = DateTimeOffset.MinValue;
+    private string _psuStatus = "Fonte não verificada";
+    private readonly Dictionary<string, float> _psuLastGoodValues = new();
     private bool _disposed;
 
     public LibreHardwareMonitorService()
@@ -50,6 +57,89 @@ public sealed class LibreHardwareMonitorService : IHardwareMonitor
         DiagnosticLogger.Log($"_cpuMapping.Load() concluido. Vendor: {_cpuMapping.DetectedVendor ?? "(null)"}, Arch: {_cpuMapping.DetectedArchitecture ?? "(null)"}");
     }
 
+    /// <summary>
+    /// Inicializa o grupo de fontes digitais (Corsair HXi/RMi) de forma isolada do <see cref="Computer"/>.
+    /// O iCUE segura o dispositivo HID e faz o <c>CorsairPsuGroup</c> lançar <c>ProtocolError</c>;
+    /// como o objetivo é não derrubar a inicialização geral, a falha vira status e é tentada de novo
+    /// periodicamente (por exemplo quando o usuário fecha o iCUE).
+    /// </summary>
+    private void EnsurePsuGroup()
+    {
+        if (_psuGroup is not null || DateTimeOffset.Now < _psuNextAttempt) return;
+        _psuNextAttempt = DateTimeOffset.Now + PsuRetryInterval;
+
+        try
+        {
+            var group = new CorsairPsuGroup(new InMemorySettings());
+            if (group.Hardware.Count == 0)
+            {
+                group.Close();
+                _psuStatus = "Nenhuma fonte digital detectada";
+                DiagnosticLogger.Log("PSU: nenhum dispositivo compativel encontrado");
+            }
+            else
+            {
+                _psuGroup = group;
+                _psuStatus = "ok";
+                DiagnosticLogger.Log($"PSU: {group.Hardware.Count} dispositivo(s) inicializado(s): {string.Join(", ", group.Hardware.Select(h => h.Name))}");
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Log($"PSU: falha ao inicializar ({ex.GetType().Name}: {ex.Message})");
+            _psuStatus = IsCorsairSoftwareRunning()
+                ? "iCUE ativo — feche o iCUE para ler a fonte"
+                : $"Fonte indisponível: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Valor do sensor da fonte com retenção do último bom: leituras nulas ou zeradas
+    /// (transientes do barramento HID) não sobrescrevem o último valor válido conhecido.
+    /// </summary>
+    private float? ResolvedSensorValue(IHardware hardware, ISensor sensor)
+    {
+        if (hardware.HardwareType != HardwareType.Psu) return sensor.Value;
+
+        var value = sensor.Value;
+        var usable = value.HasValue && (sensor.SensorType switch
+        {
+            SensorType.Power or SensorType.Voltage or SensorType.Current or SensorType.Temperature => value > 0,
+            _ => true
+        });
+
+        var key = sensor.Identifier.ToString();
+        if (usable)
+        {
+            _psuLastGoodValues[key] = value!.Value;
+            return value;
+        }
+        return _psuLastGoodValues.TryGetValue(key, out var lastGood) ? lastGood : value;
+    }
+
+    private static bool IsCorsairSoftwareRunning()
+    {
+        try
+        {
+            return Process.GetProcessesByName("iCUE").Length > 0
+                || Process.GetProcessesByName("Corsair.Service").Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed class InMemorySettings : ISettings
+    {
+        private readonly Dictionary<string, string> _values = new();
+
+        public bool Contains(string name) => _values.ContainsKey(name);
+        public void SetValue(string name, string value) => _values[name] = value;
+        public string GetValue(string name, string value) => _values.TryGetValue(name, out var stored) ? stored : value;
+        public void Remove(string name) => _values.Remove(name);
+    }
+
     private static void EnsureHardwareDatabase()
     {
         try
@@ -72,7 +162,10 @@ public sealed class LibreHardwareMonitorService : IHardwareMonitor
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var all = Enumerate(_computer.Hardware).ToArray();
+            EnsurePsuGroup();
+            var all = Enumerate(_computer.Hardware)
+                .Concat(_psuGroup?.Hardware ?? (IReadOnlyList<IHardware>)Array.Empty<IHardware>())
+                .ToArray();
             DiagnosticLogger.Log($"Hardware enumerados: {all.Length} dispositivos");
             foreach (var hw in all)
                 DiagnosticLogger.Log($"  HW: [{hw.HardwareType}] {hw.Name} (sensors: {hw.Sensors.Length})");
@@ -112,7 +205,7 @@ public sealed class LibreHardwareMonitorService : IHardwareMonitor
                         .Select(sensor => new SensorMetric(
                             sensor.Name,
                             sensor.SensorType.ToString(),
-                            sensor.Value,
+                            ResolvedSensorValue(hardware, sensor),
                             sensor.Min,
                             sensor.Max,
                             GetUnit(sensor.SensorType),
@@ -139,7 +232,8 @@ public sealed class LibreHardwareMonitorService : IHardwareMonitor
                 storageFreeGb,
                 storageTotalGb,
                 fans,
-                devices);
+                devices,
+                _psuStatus);
         }
         finally { _gate.Release(); }
     }
@@ -315,6 +409,8 @@ public sealed class LibreHardwareMonitorService : IHardwareMonitor
         if (_disposed) return;
         _disposed = true;
         _computer.Close();
+        _psuGroup?.Close();
+        _psuGroup = null;
         _gate.Dispose();
     }
 }

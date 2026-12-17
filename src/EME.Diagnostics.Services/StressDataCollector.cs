@@ -68,6 +68,18 @@ public sealed class StressDataCollector
                 foreach (var fan in _samples[0].Fans)
                     AddAggregated(entries, fan.Category, [($"{fan.Name} (RPM)", s => (double?)s.Fans.FirstOrDefault(f => f.Name == fan.Name)?.Rpm, "RPM")]);
 
+            if (_samples.Any(sample => PsuMetrics.Read(sample).OutputWatts.HasValue))
+                AddAggregated(entries, "Fonte", [
+                    ("Entrega (W)", s => PsuMetrics.Read(s).OutputWatts, "W"),
+                    ("Tomada ≈ (W)", s => PsuMetrics.Read(s).WallWatts, "W"),
+                    ("Eficiência ≈ (%)", s => PsuMetrics.Read(s).EfficiencyPercent, "%"),
+                    ("Uso ≈ (%)", s => PsuMetrics.Read(s).LoadPercent, "%"),
+                    ("Entrada (V)", s => PsuMetrics.Read(s).InputVolts, "V"),
+                    ("VRM (°C)", s => PsuMetrics.Read(s).VrmTemperature, "°C"),
+                    ("Case (°C)", s => PsuMetrics.Read(s).CaseTemperature, "°C"),
+                    ("Ventoinha (RPM)", s => PsuMetrics.Read(s).FanRpm, "RPM")
+                ]);
+
             var result = ComputeThrottlingResult();
 
             var report = new StressReportDetail(

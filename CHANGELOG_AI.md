@@ -1,5 +1,35 @@
 # Relatório de desenvolvimento
 
+## 2026-12-17 — v1.6.0 — telemetria da fonte, elétrica na dashboard e correções
+
+### Fonte (PSU)
+
+- Adicionado suporte a fontes digitais Corsair HXi/RMi (HX850i comprovada em teste real) via `CorsairPsuGroup` do LibreHardwareMonitor, instanciado fora do `Computer` para que o conflito com o iCUE não derrube a inicialização dos sensores; reconexão automática a cada 30 s.
+- Novos `PsuReadings`/`PsuMetrics` em `EME.Diagnostics.Core`, compartilhados entre UI e relatórios, com entrega medida e derivadas estimadas (uso ≈, eficiência ≈ pela curva 80+ Platinum, tomada ≈).
+- Dashboard ganhou o bloco **FONTE** no painel Consumo monitorado (entrega, tomada ≈, eficiência ≈, uso ≈, entrada, VRM/Case, ventoinha) e aviso em âmbar quando o iCUE está ativo; total do painel agora usa a entrega real da fonte quando disponível.
+- Página Hardware ganhou o card **FONTE** logo após a PLACA-MÃE com as mesmas métricas.
+- Relatórios/PDF registram o grupo **Fonte** (mín/méd/máx) como **última seção** do documento.
+- Leituras transitórias nulas ou zeradas da fonte (ex.: `Total watts` = 0) agora **retêm o último valor bom** até chegar informação nova, eliminando o "0 W" espúrio na UI e nos relatórios.
+
+### Dashboard elétrica
+
+- Cards de CPU, GPU, memória e SSD passaram a exibir tensão e potência no formato `V | W`, atualizadas junto com a telemetria principal.
+- Leituras são obtidas dos sensores reais de cada componente; RAM também procura trilhos DRAM/DIMM/VDDQ/VDDIO e valores indisponíveis aparecem como `—`.
+- Watts não são estimados apenas pela voltagem, evitando apresentar potência tecnicamente incorreta sem uma medição de corrente.
+- Adicionado `Consumo monitorado`: usa a potência total de uma fonte digital compatível ou, na ausência dela, soma sem sobreposição CPU, GPU, módulos de RAM e unidades de armazenamento que possuam sensor real.
+- A soma parcial apresenta a decomposição por componente e informa que não equivale ao consumo na tomada nem inclui peças sem telemetria e perdas da fonte.
+- Adicionado fallback elétrico `V × A` para RAM, SSD e pares auxiliares da placa-mãe quando tensão e corrente forem expostas pelo mesmo dispositivo/trilho; valores calculados são marcados com `≈`.
+- Trilhos de CPU, GPU e memória são descartados da parcela `MB` para impedir dupla contagem com os sensores principais desses componentes.
+
+### Correções
+
+- Diagnosticado que o `Erro ao exportar: ...` da página Relatórios era causado pelo **Controlled Folder Access** do Microsoft Defender (ativado em 08/12/2026), que bloqueava a gravação de novos PDFs em `Documents\EMEDiagnostics`; a geração via QuestPDF nunca falhou.
+- Os três executáveis do app (binário do atalho da Área de Trabalho, `release\` e `C:\Program Files\EMEDiagnostics`) foram registrados na lista de aplicativos permitidos, mantendo a proteção anti-ransomware ativa.
+- Reprodução e verificação feitas com harness sobre o `ReportService` real: 16/16 exportações falhavam antes e 16/16 passaram após a permissão.
+- Corrigido o build `MSB4062 ExpandPriContent` (bug conhecido WindowsAppSDK #3939): `Microsoft.WindowsAppSDK` atualizado de 1.7.250606001 para 1.8.260921001.
+- Corrigido o banco de hardware (`SQLite Error 11` desde 08/08/2026): WAL órfão de 07/08 colocado em quarentena (`*.quarantine-20260807`), restaurando `integrity_check: ok` e o mapeamento de sensores da CPU.
+- Problemas documentados em `docs/known-issues.md`.
+
 ## 2026-08-05 — v1.5.2 — limpeza de recursos legados
 
 - Removidos 103 arquivos e aproximadamente 40,5 MB do recurso MedievalTown, que não era mais referenciado, compilado ou distribuído pelo teste de GPU.
