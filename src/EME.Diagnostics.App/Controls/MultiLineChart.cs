@@ -14,13 +14,14 @@ public sealed record MultiLineSeries(string Key, string Label, string Color, str
 public sealed partial class MultiLineChart : Grid
 {
     private const int MaximumSamples = 60;
-    private readonly Canvas _plot = new() { Height = 132 };
+    private readonly Canvas _plot = new();
     private readonly List<SeriesState> _series = [];
     private bool _isLoaded;
 
-    public MultiLineChart(string title, IReadOnlyList<MultiLineSeries> series, double height = 222, bool showValues = true)
+    public MultiLineChart(string title, IReadOnlyList<MultiLineSeries> series, double height = 222, bool showValues = true, double plotHeight = 132)
     {
         Height = height;
+        _plot.Height = plotHeight;
         foreach (var definition in series)
             _series.Add(new SeriesState(definition, HexBrush(definition.Color)));
 

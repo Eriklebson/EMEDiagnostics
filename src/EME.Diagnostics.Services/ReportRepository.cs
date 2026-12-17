@@ -52,6 +52,14 @@ public sealed class ReportRepository : IReportRepository, IDisposable
         using var migrateCmd = _connection.CreateCommand();
         migrateCmd.CommandText = "ALTER TABLE Reports ADD COLUMN Result TEXT NOT NULL DEFAULT 'Pendente';";
         try { await migrateCmd.ExecuteNonQueryAsync(ct); } catch { }
+
+        // Corrige status "Falha" gravado pelo bug do Combined Test (anterior a 2026-12-17):
+        // o teste comparava o texto do Status ("Combined Test concluído.") em vez do estado
+        // real e salvava "Falha" mesmo concluindo. Result != 'Pendente' prova que o teste
+        // rodou até o fim. Idempotente: as linhas corrigidas deixam de casar com o filtro.
+        using var fixCombinedStatusCmd = _connection.CreateCommand();
+        fixCombinedStatusCmd.CommandText = "UPDATE Reports SET Status = 'Concluído' WHERE TestType = 'Combined' AND Status = 'Falha' AND Result <> 'Pendente' AND CreatedAt < '2026-12-17';";
+        try { await fixCombinedStatusCmd.ExecuteNonQueryAsync(ct); } catch { }
     }
 
     public async Task<long> SaveReportAsync(StressReportDetail report, CancellationToken ct = default)

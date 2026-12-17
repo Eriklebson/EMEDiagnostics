@@ -161,6 +161,16 @@ Padrão Cyber Dark herdado do ecossistema E.M.E:
 
 ## Histórico de Versões
 
+### v1.7.0 (2026-12-17) — Stress Test compacto e cards demonstrativos
+
+| Tipo | Mudança |
+|------|---------|
+| ⚡ Fonte (PSU) | Card FONTE no Stress Test com gráfico de potência (entrega × tomada ≈) e métricas ao vivo |
+| 🖥️ Placa-mãe | Novo card PLACA-MÃE demonstrativo com CPU FAN / AIO PUMP / OPT FAN e gráfico de ventoinhas |
+| 📊 Stress Test | Cards compactos e grade responsiva de 3/2/1 colunas para caber em uma única tela |
+| 🛠️ Correções | Status do Combined Test (gravava "Falha" mesmo com PASS), readout GPU FAN e exibição da AIO PUMP (bomba) |
+| ⚙️ Build | 0 erros, 0 warnings. v1.7.0 |
+
 ### v1.6.0 (2026-12-17) — Telemetria da fonte e elétrica na dashboard
 
 | Tipo | Mudança |

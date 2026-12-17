@@ -48,7 +48,9 @@ O painel inferior de armazenamento inclui `Consumo monitorado`, com total e deco
 Somente os valores térmicos recebem cor por faixa: verde abaixo de 60 °C, âmbar entre 60 °C e 79 °C e vermelho a partir de 80 °C.
 
 ### Stress Test
-Grade 2x2 de cartões para CPU, GPU, memória e disco. Cada cartão apresenta identificação, ações iniciar/parar, métricas reais específicas do componente, gráfico multissérie e estado de execução. CPU mostra uso/CPU/PKG; GPU mostra uso/temperatura e agrupa VRAM total, usada e livre em um único bloco compacto; memória mostra usada/total/livre; disco mostra uso/leitura/escrita. Os textos dos blocos usam as cores das respectivas linhas, enquanto a legenda do gráfico evita repetir os valores. A ação global “Executar todos” aciona o teste combinado.
+Cards compactos para CPU, GPU, memória e disco em grade responsiva (3 colunas em janelas largas, 2 a partir de 960 px e 1 abaixo disso), mais os cards **FONTE** e **PLACA-MÃE** — demonstrativos somente-leitura, sem participar do stress. O card FONTE mostra entrega, tomada ≈, eficiência ≈, uso ≈, temperaturas VRM/Case, ventoinha e tensão de entrada, além do **gráfico de potência** (entrega × tomada ≈, valores na legenda). O card PLACA-MÃE mostra o modelo da placa, as leituras CPU FAN / AIO PUMP / OPT FAN, os ventiladores de chassi individuais e o **gráfico de ventoinhas** (CPU FAN, AIO PUMP e média de chassi, escala fixa até 4000 RPM). Cada card de teste apresenta identificação, ações iniciar/parar, métricas reais específicas do componente, gráfico multissérie (130 px) e estado de execução. CPU mostra uso/CPU/PKG; GPU mostra uso/temperatura e agrupa VRAM total, usada e livre em um único bloco compacto; memória mostra usada/total/livre; disco mostra uso/leitura/escrita. Os textos dos blocos usam as cores das respectivas linhas, enquanto a legenda do gráfico evita repetir os valores. A ação global “Executar todos” aciona o teste combinado.
+
+O card de ventoinhas da CPU exibe **CPU FAN**, **AIO PUMP** e **OPT FAN** — a bomba do watercooler fica no header AIO_PUMP (ex.: 3649 RPM) e o header CPU_OPT, quando vazio, mostra 0 RPM legitimamente.
 
 A legenda multissérie da GPU permanece em uma única linha. Cada card possui seletor de duração independente e cronômetro no formato `decorrido/limite`, incluindo suporte ao limite ilimitado (`--:--:--`).
 
@@ -69,7 +71,7 @@ Quando a instalação atua como servidor principal, cada máquina remota possui 
 ## Responsividade
 
 - Dashboard: telemetria em 4 colunas no desktop, 2 em larguras intermediárias e 1 em janelas estreitas; gráficos e painéis inferiores também são empilhados.
-- Stress Test: 2 colunas a partir de 960 px de área útil e 1 coluna abaixo disso.
+- Stress Test: 3 colunas a partir de 1400 px de área útil, 2 a partir de 960 px e 1 coluna abaixo disso.
 - Hardware: 3 colunas no desktop, 2 a partir de 448 px e 1 em larguras menores.
 - Relatórios: a tabela preserva as 7 colunas e oferece rolagem horizontal em janelas estreitas.
 - Os ícones de memória e PDF usam símbolos nativos do WinUI para evitar glifos ausentes exibidos como quadrados.

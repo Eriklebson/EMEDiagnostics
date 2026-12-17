@@ -1,5 +1,23 @@
 # Relatório de desenvolvimento
 
+## 2026-12-17 — v1.7.0 — Stress Test compacto, cards demonstrativos e correções
+
+### Stress Test e cards demonstrativos
+
+- Cards do Stress Test reduzidos (gráficos de180 para130 px, espaçamentos, ícones, blocos de métricas e padding) para caber em uma única tela, com grade responsiva de3/2/1 colunas (3 colunas a partir de1400 px).
+- Adicionado o card **FONTE** como quinto card da página: demonstrativo somente-leitura com entrega, tomada ≈, eficiência ≈, uso ≈, VRM/Case, ventoinha e tensão de entrada — sem controles de stress.
+- Card FONTE ganhou **gráfico de potência** (entrega × tomada ≈) com valores atuais na legenda.
+- Adicionado o card **PLACA-MÃE** como sexto card: demonstrativo com o modelo da placa, leituras CPU FAN / AIO PUMP / OPT FAN, ventiladores de chassi individuais e **gráfico de ventoinhas** (CPU FAN, AIO PUMP e média de chassi, escala fixa de4000 RPM).
+- `MultiLineChart` ganhou parâmetro de altura do plot: o canvas era fixo em132 px e não acompanhava os gráficos compactos de130 px.
+- Card de ventoinhas da CPU agora exibe **AIO PUMP** entre CPU FAN e OPT FAN: investigação mostrou que a bomba do watercooler está no header AIO_PUMP (Fan #7, ~3649 RPM) e o CPU_OPT (Fan #6) está vazio, então o0 RPM do OPT é legítimo.
+- Corrigido o readout "GPU FAN", que exibia o primeiro fan de chassi (quase sempre0) em vez de um sensor real da GPU; agora procura sensores com nome "GPU Fan" e mostra "Sem sensor" se não houver.
+
+### Correção do status do Combined Test
+
+- Corrigido o status salvo pelo teste combinado: o código comparava o texto do `Status` ("Combined Test concluído.") com os literais `"Concluído"`/`"Cancelado"` e gravava **"Falha"** mesmo em execuções concluídas — por isso o PDF exibia `Status: Falha` com o carimbo `PASS` logo abaixo.
+- O status agora vem do estado real (`Completed` → Concluído, `Cancelled` → Cancelado, `Failed` → Falha).
+- Migração idempotente em `ReportRepository.InitializeAsync` corrige relatórios Combined anteriores a 2026-12-17 com `Result <> 'Pendente'` para "Concluído"; o RPT-0040 do dia também foi corrigido.
+
 ## 2026-12-17 — v1.6.0 — telemetria da fonte, elétrica na dashboard e correções
 
 ### Fonte (PSU)

@@ -71,6 +71,14 @@ private TimeSpan _cpuSelectedDuration = TimeSpan.FromMinutes(1);
     private TimeSpan _storageSelectedDuration = TimeSpan.FromMinutes(1);
     private Dictionary<string, TextBlock>? _cpuFanReadouts;
     private Dictionary<string, TextBlock>? _gpuFanReadouts;
+    private Dictionary<string, TextBlock>? _stressPsuStats;
+    private TextBlock? _stressPsuSubtitle;
+    private TextBlock? _stressPsuDetail;
+    private MultiLineChart? _stressPsuChart;
+    private Dictionary<string, TextBlock>? _stressMbStats;
+    private TextBlock? _stressMbSubtitle;
+    private TextBlock? _stressMbDetail;
+    private MultiLineChart? _stressMbChart;
     private string _dashboardStructureSignature = string.Empty;
     private TextBlock? _cpuStressState;
     private TextBlock? _cpuStressMetrics;
@@ -572,6 +580,14 @@ AddStressChartSamples(_viewModel.Snapshot);
         _compactGpuStressChart?.AddSamples(("usage", snapshot.Gpu.Usage), ("temperature", snapshot.Gpu.Temperature), ("vramTotal", vram.Total), ("vramUsed", vram.Used), ("vramFree", vram.Free));
         _compactMemoryStressChart?.AddSamples(("usage", snapshot.MemoryUsedGb), ("total", snapshot.MemoryTotalGb), ("free", Math.Max(0, snapshot.MemoryTotalGb - snapshot.MemoryUsedGb)));
         _compactStorageStressChart?.AddSamples(("usage", snapshot.StorageLoad), ("read", snapshot.StorageReadMBs), ("write", snapshot.StorageWriteMBs));
+        var psuReadings = PsuMetrics.Read(snapshot);
+        _stressPsuChart?.AddSamples(("output", psuReadings.OutputWatts), ("wall", psuReadings.WallWatts));
+        var chartCpuFans = snapshot.Fans.Where(fan => fan.Category.Equals("CPU", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var chassisFans = snapshot.Fans.Where(fan => fan.Name.Contains("Chassis", StringComparison.OrdinalIgnoreCase)).ToArray();
+        _stressMbChart?.AddSamples(
+            ("cpuFan", FindFan(chartCpuFans, "CPU Fan", "CPU_FAN")?.Rpm),
+            ("pump", FindFan(chartCpuFans, "AIO Pump", "PUMP", "AIO")?.Rpm),
+            ("chassis", chassisFans.Length > 0 ? (double?)chassisFans.Average(fan => fan.Rpm) : null));
     }
 
     private void UpdateStressHardwareStats(HardwareSnapshot snapshot)
@@ -591,7 +607,175 @@ AddStressChartSamples(_viewModel.Snapshot);
         SetStat(_storageStressStats, "usage", Pct(snapshot.StorageLoad));
         SetStat(_storageStressStats, "read", TransferRate(snapshot.StorageReadMBs));
         SetStat(_storageStressStats, "write", TransferRate(snapshot.StorageWriteMBs));
+        UpdateStressPsuStats(snapshot);
+        UpdateStressMbStats(snapshot);
     }
+
+    private void UpdateStressPsuStats(HardwareSnapshot snapshot)
+    {
+        if (_stressPsuStats is null || _stressPsuSubtitle is null || _stressPsuDetail is null) return;
+
+        var psu = PsuMetrics.Read(snapshot);
+        _stressPsuSubtitle.Text = psu.Name ?? psu.Status;
+        SetStat(_stressPsuStats, "output", psu.OutputWatts.HasValue ? $"{psu.OutputWatts:F1} W" : "—");
+        SetStat(_stressPsuStats, "wall", psu.WallWatts.HasValue ? $"≈ {psu.WallWatts:F1} W" : "—");
+        SetStat(_stressPsuStats, "efficiency", psu.EfficiencyPercent.HasValue ? $"≈ {psu.EfficiencyPercent:F0} %" : "—");
+
+        var detail = new List<string>
+        {
+            psu.LoadPercent.HasValue ? $"USO ≈ {psu.LoadPercent:F0} %" : "USO ≈ —",
+            psu.VrmTemperature.HasValue ? $"VRM {psu.VrmTemperature:F0} °C" : "VRM —",
+            psu.CaseTemperature.HasValue ? $"CASE {psu.CaseTemperature:F0} °C" : "CASE —",
+            psu.FanRpm.HasValue ? $"FAN {psu.FanRpm:F0} RPM" : "FAN —",
+            psu.InputVolts.HasValue ? $"ENTRADA {psu.InputVolts:F0} V" : "ENTRADA —"
+        };
+        _stressPsuDetail.Text = string.Join("  ·  ", detail);
+    }
+
+    private Border BuildPsuDemoCard()
+    {
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.Children.Add(new Border
+        {
+            Width = 32,
+            Height = 32,
+            Background = DesignTokens.Inset,
+            CornerRadius = new CornerRadius(7),
+            Child = new FontIcon { Glyph = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = DesignTokens.Warning }
+        });
+        var labels = new StackPanel { Spacing = 3 };
+        labels.Children.Add(new TextBlock { Text = "FONTE", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Text });
+        _stressPsuSubtitle = new TextBlock { Text = "—", FontSize = 11, Foreground = DesignTokens.Muted, TextTrimming = TextTrimming.CharacterEllipsis };
+        labels.Children.Add(_stressPsuSubtitle);
+        Grid.SetColumn(labels, 1);
+        header.Children.Add(labels);
+
+        var stats = new Grid { ColumnSpacing = 10 };
+        for (var index = 0; index < 3; index++) stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        stats.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _stressPsuStats = new Dictionary<string, TextBlock>(StringComparer.OrdinalIgnoreCase);
+        var definitions = new (string Key, string Label, string Color)[]
+        {
+            ("output", "ENTREGA", "#42D286"),
+            ("wall", "TOMADA ≈", "#FFB21C"),
+            ("efficiency", "EFICIÊNCIA ≈", "#43A8E5")
+        };
+        for (var index = 0; index < definitions.Length; index++)
+        {
+            var (key, label, color) = definitions[index];
+            var statColor = BrushFromHex(color);
+            var stat = new StackPanel { Spacing = 4 };
+            stat.Children.Add(new TextBlock { Text = label, FontFamily = new FontFamily("Consolas"), FontSize = 9, CharacterSpacing = 100, Foreground = statColor });
+            var value = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 17, FontWeight = FontWeights.Bold, Foreground = statColor };
+            _stressPsuStats[key] = value;
+            stat.Children.Add(value);
+            var surface = new Border { Background = DesignTokens.Inset, BorderBrush = DesignTokens.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7), Child = stat };
+            Grid.SetColumn(surface, index);
+            stats.Children.Add(surface);
+        }
+
+        _stressPsuDetail = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 11, Foreground = DesignTokens.Text, TextWrapping = TextWrapping.Wrap };
+        _stressPsuChart = new MultiLineChart("Fonte", [
+            new("output", "Entrega", "#42D286", " W", null),
+            new("wall", "Tomada ≈", "#FFB21C", " W", null)], 130, true, 86);
+        var stack = new StackPanel { Spacing = 10 };
+        stack.Children.Add(header);
+        stack.Children.Add(stats);
+        stack.Children.Add(_stressPsuChart);
+        stack.Children.Add(_stressPsuDetail);
+        stack.Children.Add(new TextBlock { Text = "Demonstrativo — esta fonte não participa do stress test.", FontSize = 9, Foreground = DesignTokens.Muted });
+        return StressCard(stack);
+    }
+
+    private static Border StressCard(UIElement content) => new()
+    {
+        Background = DesignTokens.Card,
+        BorderBrush = DesignTokens.Border,
+        BorderThickness = new Thickness(1),
+        CornerRadius = DesignTokens.CardRadius,
+        Padding = new Thickness(16, 14, 16, 14),
+        Child = content,
+        HorizontalAlignment = HorizontalAlignment.Stretch
+    };
+
+    private Border BuildMotherboardDemoCard()
+    {
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.Children.Add(new Border
+        {
+            Width = 32,
+            Height = 32,
+            Background = DesignTokens.Inset,
+            CornerRadius = new CornerRadius(7),
+            Child = new FontIcon { Glyph = char.ConvertFromUtf32(0xE950), FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = DesignTokens.Info }
+        });
+        var labels = new StackPanel { Spacing = 3 };
+        labels.Children.Add(new TextBlock { Text = "PLACA-MÃE", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Text });
+        _stressMbSubtitle = new TextBlock { Text = "—", FontSize = 11, Foreground = DesignTokens.Muted, TextTrimming = TextTrimming.CharacterEllipsis };
+        labels.Children.Add(_stressMbSubtitle);
+        Grid.SetColumn(labels, 1);
+        header.Children.Add(labels);
+
+        var stats = new Grid { ColumnSpacing = 10 };
+        for (var index = 0; index < 3; index++) stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        stats.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _stressMbStats = new Dictionary<string, TextBlock>(StringComparer.OrdinalIgnoreCase);
+        var definitions = new (string Key, string Label, string Color)[]
+        {
+            ("cpuFan", "CPU FAN", "#42D286"),
+            ("pump", "AIO PUMP", "#43A8E5"),
+            ("opt", "OPT FAN", "#FFB21C")
+        };
+        for (var index = 0; index < definitions.Length; index++)
+        {
+            var (key, label, color) = definitions[index];
+            var statColor = BrushFromHex(color);
+            var stat = new StackPanel { Spacing = 4 };
+            stat.Children.Add(new TextBlock { Text = label, FontFamily = new FontFamily("Consolas"), FontSize = 9, CharacterSpacing = 100, Foreground = statColor });
+            var value = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 17, FontWeight = FontWeights.Bold, Foreground = statColor };
+            _stressMbStats[key] = value;
+            stat.Children.Add(value);
+            var surface = new Border { Background = DesignTokens.Inset, BorderBrush = DesignTokens.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7), Child = stat };
+            Grid.SetColumn(surface, index);
+            stats.Children.Add(surface);
+        }
+
+        _stressMbChart = new MultiLineChart("Ventoinhas", [
+            new("cpuFan", "CPU FAN", "#42D286", " RPM", 4000),
+            new("pump", "AIO PUMP", "#43A8E5", " RPM", 4000),
+            new("chassis", "CHASSIS", "#FFB21C", " RPM", 4000)], 130, true, 86);
+
+        _stressMbDetail = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 11, Foreground = DesignTokens.Text, TextWrapping = TextWrapping.Wrap };
+        var stack = new StackPanel { Spacing = 10 };
+        stack.Children.Add(header);
+        stack.Children.Add(stats);
+        stack.Children.Add(_stressMbChart);
+        stack.Children.Add(_stressMbDetail);
+        stack.Children.Add(new TextBlock { Text = "Demonstrativo — sensores da placa-mãe, sem teste de stress.", FontSize = 9, Foreground = DesignTokens.Muted });
+        return StressCard(stack);
+    }
+
+    private void UpdateStressMbStats(HardwareSnapshot snapshot)
+    {
+        if (_stressMbStats is null || _stressMbSubtitle is null || _stressMbDetail is null) return;
+
+        _stressMbSubtitle.Text = MotherboardDevice(snapshot)?.Name ?? "Não identificada";
+        var cpuFans = snapshot.Fans.Where(fan => fan.Category.Equals("CPU", StringComparison.OrdinalIgnoreCase)).ToArray();
+        SetStat(_stressMbStats, "cpuFan", RpmText(FindFan(cpuFans, "CPU Fan", "CPU_FAN")));
+        SetStat(_stressMbStats, "pump", RpmText(FindFan(cpuFans, "AIO Pump", "PUMP", "AIO")));
+        SetStat(_stressMbStats, "opt", RpmText(FindFan(cpuFans, "CPU Optional", "CPU OPT", "CPU_OPT")));
+
+        var chassis = snapshot.Fans.Where(fan => fan.Name.Contains("Chassis", StringComparison.OrdinalIgnoreCase)).ToArray();
+        _stressMbDetail.Text = chassis.Length > 0
+            ? string.Join("  ·  ", chassis.Select(fan => $"{fan.Name.Replace("Chassis Fan", "CHA", StringComparison.OrdinalIgnoreCase)} {fan.Rpm:F0} RPM"))
+            : "Nenhum ventilador de chassi com sensor";
+    }
+
+    private static string RpmText(FanMetric? fan) => fan != null ? $"{fan.Rpm:F0} RPM" : "—";
 
     private static void SetStat(IReadOnlyDictionary<string, TextBlock> stats, string key, string value)
     {
@@ -2065,18 +2249,18 @@ AddStressChartSamples(_viewModel.Snapshot);
         var vramTotal = GpuVram(snapshot).Total;
         var vramScale = Math.Max(1, vramTotal ?? 1);
         _compactCpuStressChart = new MultiLineChart("Telemetria", [
-            new("usage", "Uso", "#42D286", "%"), new("cpuTemp", "CPU", "#FFB21C", " °C"), new("pkgTemp", "PKG", "#FF5C6C", " °C")], 180, false);
+            new("usage", "Uso", "#42D286", "%"), new("cpuTemp", "CPU", "#FFB21C", " °C"), new("pkgTemp", "PKG", "#FF5C6C", " °C")], 130, false, 86);
         _compactGpuStressChart = new MultiLineChart("Telemetria", [
             new("usage", "Uso", "#43A8E5", "%"), new("temperature", "Temp", "#FFB21C", " °C"),
             new("vramTotal", "VRAM total", "#A970FF", " GB", vramScale),
             new("vramUsed", "VRAM uso", "#FF7B43", " GB", vramScale),
-            new("vramFree", "VRAM livre", "#42D286", " GB", vramScale)], 180, false);
+            new("vramFree", "VRAM livre", "#42D286", " GB", vramScale)], 130, false, 86);
         _compactMemoryStressChart = new MultiLineChart("Telemetria", [
             new("usage", "Uso", "#FFB21C", " GB", Math.Max(1, snapshot.MemoryTotalGb)),
             new("total", "Total", "#A970FF", " GB", Math.Max(1, snapshot.MemoryTotalGb)),
-            new("free", "Livre", "#42D286", " GB", Math.Max(1, snapshot.MemoryTotalGb))], 180, false);
+            new("free", "Livre", "#42D286", " GB", Math.Max(1, snapshot.MemoryTotalGb))], 130, false, 86);
         _compactStorageStressChart = new MultiLineChart("Telemetria", [
-            new("usage", "Uso", "#A970FF", "%"), new("read", "Leitura", "#42D286", " MB/s", null), new("write", "Escrita", "#FF7B43", " MB/s", null)], 180, false);
+            new("usage", "Uso", "#A970FF", "%"), new("read", "Leitura", "#42D286", " MB/s", null), new("write", "Escrita", "#FF7B43", " MB/s", null)], 130, false, 86);
         for (var index = 0; index < 24; index++)
             AddStressChartSamples(snapshot);
 
@@ -2093,7 +2277,7 @@ AddStressChartSamples(_viewModel.Snapshot);
         };
 _cpuStressStop.Click += (_, _) => _viewModel.StopCpuStress();
         _cpuFanReadouts = new Dictionary<string, TextBlock>();
-        var cpuFanCard = BuildFanCard(_cpuFanReadouts, ["CPU FAN", "OPT FAN"]);
+        var cpuFanCard = BuildFanCard(_cpuFanReadouts, ["CPU FAN", "AIO PUMP", "OPT FAN"]);
         _cpuStressStats = AddStressVisualCard(grid, 0, 0, "CPU Stress", snapshot.Cpu.Name, "\uE950", DesignTokens.Accent,
             [("usage", "USO", "#42D286"), ("cpuTemp", "TEMP CPU", "#FFB21C"), ("pkgTemp", "TEMP PKG", "#FF5C6C")], _compactCpuStressChart, _cpuStressState, _cpuStressTime, _cpuDurationSelector.Root, _cpuStressStart, _cpuStressStop, cpuFanCard);
 
@@ -2146,7 +2330,12 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
         _storageStressStats = AddStressVisualCard(grid, 1, 1, "Disco", StorageDeviceName(snapshot), "\uE7C3", new SolidColorBrush(Windows.UI.Color.FromArgb(255, 169, 112, 255)),
             [("usage", "USO", "#A970FF"), ("read", "LEITURA", "#42D286"), ("write", "ESCRITA", "#FF7B43")], _compactStorageStressChart, _storageStressState, _storageStressTime, _storageDurationSelector.Root, _storageReadStart, _storageStressStop);
 
-        void LayoutStress(double width) => ArrangeResponsive(grid, width >= 960 ? 2 : 1);
+        var psuCard = BuildPsuDemoCard();
+        grid.Children.Add(psuCard);
+        grid.Children.Add(BuildMotherboardDemoCard());
+        for (var index = 0; index < 24; index++) AddStressChartSamples(snapshot);
+
+        void LayoutStress(double width) => ArrangeResponsive(grid, width >= 1400 ? 3 : width >= 960 ? 2 : 1);
         grid.SizeChanged += (_, eventArgs) => LayoutStress(eventArgs.NewSize.Width);
         LayoutStress(1200);
         page.Children.Add(grid);
@@ -2172,9 +2361,9 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
         IconElement stressIcon = title.Contains("Memória", StringComparison.OrdinalIgnoreCase)
             ? new SymbolIcon(Symbol.ViewAll) { Foreground = color }
             : new FontIcon { Glyph = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = color };
-        header.Children.Add(new Border { Width = 36, Height = 36, Background = DesignTokens.Inset, CornerRadius = new CornerRadius(7), Child = stressIcon });
+        header.Children.Add(new Border { Width = 32, Height = 32, Background = DesignTokens.Inset, CornerRadius = new CornerRadius(7), Child = stressIcon });
         var labels = new StackPanel { Spacing = 3 };
-        labels.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Text });
+        labels.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Text });
         labels.Children.Add(new TextBlock { Text = subtitle, FontSize = 11, Foreground = DesignTokens.Muted });
         Grid.SetColumn(labels, 1);
         header.Children.Add(labels);
@@ -2194,12 +2383,12 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
         {
             var definition = regularStats[index];
             var statColor = BrushFromHex(definition.Color);
-            var stat = new StackPanel { Spacing = 5 };
+            var stat = new StackPanel { Spacing = 4 };
             stat.Children.Add(new TextBlock { Text = definition.Label, FontFamily = new FontFamily("Consolas"), FontSize = 9, CharacterSpacing = 100, Foreground = statColor });
-            var statValue = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 20, FontWeight = FontWeights.Bold, Foreground = statColor };
+            var statValue = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 17, FontWeight = FontWeights.Bold, Foreground = statColor };
             statValues[definition.Key] = statValue;
             stat.Children.Add(statValue);
-            var surface = new Border { Background = DesignTokens.Inset, BorderBrush = DesignTokens.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 9), Child = stat };
+            var surface = new Border { Background = DesignTokens.Inset, BorderBrush = DesignTokens.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7), Child = stat };
             Grid.SetColumn(surface, index);
             stats.Children.Add(surface);
         }
@@ -2227,14 +2416,14 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
             stats.Children.Add(vramSurface);
         }
 
-var stack = new StackPanel { Spacing = 14 };
+var stack = new StackPanel { Spacing = 10 };
         stack.Children.Add(header);
         if (fanCard != null) stack.Children.Add(fanCard);
         stack.Children.Add(stats);
         stack.Children.Add(chart);
         stack.Children.Add(time);
         stack.Children.Add(state);
-        var card = Card(stack);
+        var card = StressCard(stack);
         Grid.SetColumn(card, column);
         Grid.SetRow(card, row);
         grid.Children.Add(card);
@@ -2546,7 +2735,7 @@ var stack = new StackPanel { Spacing = 14 };
         stack.Children.Add(new TextBlock { Text = test.Description, TextWrapping = TextWrapping.Wrap, Foreground = DesignTokens.Muted, MinHeight = 42 });
 
         _cpuFanReadouts = new Dictionary<string, TextBlock>();
-        stack.Children.Add(BuildFanCard(_cpuFanReadouts, ["CPU FAN", "OPT FAN"]));
+        stack.Children.Add(BuildFanCard(_cpuFanReadouts, ["CPU FAN", "AIO PUMP", "OPT FAN"]));
         UpdateFanReadouts(_viewModel.Snapshot);
 
         var (durationRow, getCpuDuration) = CreateDurationSelector();
@@ -2640,7 +2829,7 @@ _cpuStressStart.IsEnabled = !running && _viewModel.CombinedStressStatus != Stres
         {
             var stack = new StackPanel { Spacing = 2 };
             stack.Children.Add(new TextBlock { Text = labels[i], FontSize = 9, CharacterSpacing = 100, Foreground = DesignTokens.Muted });
-            var value = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Accent };
+            var value = new TextBlock { Text = "—", FontFamily = new FontFamily("Consolas"), FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = DesignTokens.Accent };
             readouts[labels[i]] = value;
             stack.Children.Add(value);
             Grid.SetColumn(stack, i);
@@ -2652,7 +2841,7 @@ _cpuStressStart.IsEnabled = !running && _viewModel.CombinedStressStatus != Stres
             BorderBrush = DesignTokens.Border,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(14, 10, 14, 10),
+            Padding = new Thickness(10, 8, 10, 8),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Child = grid
         };
@@ -2664,14 +2853,16 @@ _cpuStressStart.IsEnabled = !running && _viewModel.CombinedStressStatus != Stres
         {
             var cpuFans = snapshot.Fans.Where(fan => fan.Category.Equals("CPU", StringComparison.OrdinalIgnoreCase)).ToArray();
             var cpu = FindFan(cpuFans, "CPU Fan", "CPU_FAN");
+            var pump = FindFan(cpuFans, "AIO Pump", "PUMP", "AIO");
             var opt = FindFan(cpuFans, "CPU Optional", "CPU OPT", "CPU_OPT");
             if (_cpuFanReadouts.TryGetValue("CPU FAN", out var cpuCell)) cpuCell.Text = cpu != null ? $"{cpu.Rpm:F0} RPM" : "Sem sensor";
+            if (_cpuFanReadouts.TryGetValue("AIO PUMP", out var pumpCell)) pumpCell.Text = pump != null ? $"{pump.Rpm:F0} RPM" : "Sem sensor";
             if (_cpuFanReadouts.TryGetValue("OPT FAN", out var optCell)) optCell.Text = opt != null ? $"{opt.Rpm:F0} RPM" : "Sem sensor";
         }
         if (_gpuFanReadouts != null && _gpuFanReadouts.Count > 0)
         {
             var gpuFans = snapshot.Fans.Where(fan => !fan.Category.Equals("CPU", StringComparison.OrdinalIgnoreCase)).ToArray();
-            var gpu = gpuFans.ElementAtOrDefault(0);
+            var gpu = FindFan(gpuFans, "GPU Fan", "GPU");
             if (_gpuFanReadouts.TryGetValue("GPU FAN", out var gpuCell)) gpuCell.Text = gpu != null ? $"{gpu.Rpm:F0} RPM" : "Sem sensor";
         }
     }

@@ -477,7 +477,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            var id = await _dataCollector.SaveReportAsync(duration, Status == "Concluído" ? "Concluído" : Status == "Cancelado" ? "Cancelado" : "Falha");
+            var status = CombinedStressStatus switch
+            {
+                StressStatus.Completed => "Concluído",
+                StressStatus.Cancelled => "Cancelado",
+                _ => "Falha"
+            };
+            var id = await _dataCollector.SaveReportAsync(duration, status);
             await AutoSendReportToServer(id);
         }
     }
