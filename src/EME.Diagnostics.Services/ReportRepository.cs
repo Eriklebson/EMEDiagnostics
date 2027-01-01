@@ -60,6 +60,11 @@ public sealed class ReportRepository : IReportRepository, IDisposable
         using var fixCombinedStatusCmd = _connection.CreateCommand();
         fixCombinedStatusCmd.CommandText = "UPDATE Reports SET Status = 'Concluído' WHERE TestType = 'Combined' AND Status = 'Falha' AND Result <> 'Pendente' AND CreatedAt < '2026-12-17';";
         try { await fixCombinedStatusCmd.ExecuteNonQueryAsync(ct); } catch { }
+
+        // Nome do jogo detectado no Modo Jogo (coluna anexada ao final; índices existentes não mudam).
+        using var addGameNameCmd = _connection.CreateCommand();
+        addGameNameCmd.CommandText = "ALTER TABLE Reports ADD COLUMN GameName TEXT;";
+        try { await addGameNameCmd.ExecuteNonQueryAsync(ct); } catch { }
     }
 
     public async Task<long> SaveReportAsync(StressReportDetail report, CancellationToken ct = default)
@@ -69,8 +74,8 @@ public sealed class ReportRepository : IReportRepository, IDisposable
         {
             using var insertReport = _connection.CreateCommand();
             insertReport.CommandText = """
-                INSERT INTO Reports (CreatedAt, TestType, Duration, DurationSeconds, Status, CpuName, GpuName, MemoryTotalGb, StorageName, Result)
-                VALUES ($created, $type, $duration, $durationSec, $status, $cpu, $gpu, $mem, $storage, $result);
+                INSERT INTO Reports (CreatedAt, TestType, Duration, DurationSeconds, Status, CpuName, GpuName, MemoryTotalGb, StorageName, Result, GameName)
+                VALUES ($created, $type, $duration, $durationSec, $status, $cpu, $gpu, $mem, $storage, $result, $game);
                 SELECT last_insert_rowid();
                 """;
             insertReport.Parameters.AddWithValue("$created", report.CreatedAt.ToString("O"));
@@ -83,6 +88,7 @@ public sealed class ReportRepository : IReportRepository, IDisposable
             insertReport.Parameters.AddWithValue("$mem", report.MemoryTotalGb);
             insertReport.Parameters.AddWithValue("$storage", (object?)report.StorageName ?? DBNull.Value);
             insertReport.Parameters.AddWithValue("$result", report.Result);
+            insertReport.Parameters.AddWithValue("$game", (object?)report.GameName ?? DBNull.Value);
 
             var reportId = (long)(await insertReport.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
 
@@ -158,7 +164,8 @@ public sealed class ReportRepository : IReportRepository, IDisposable
             reader.GetDouble(8),
             reader.IsDBNull(9) ? null : reader.GetString(9),
             Array.Empty<ReportEntry>(),
-            reader.GetString(10));
+            reader.GetString(10),
+            reader.FieldCount > 11 && !reader.IsDBNull(11) ? reader.GetString(11) : null);
 
         using var entryCmd = _connection.CreateCommand();
         entryCmd.CommandText = "SELECT Component, SensorName, Unit, MinValue, MaxValue, AvgValue FROM ReportEntries WHERE ReportId = $rid ORDER BY Id;";

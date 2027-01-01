@@ -11,18 +11,21 @@
 ## Modelos
 
 ```csharp
-enum ReportTestType { Cpu, Gpu, Memory, Storage, Combined }
+enum ReportTestType { Cpu, Gpu, Memory, Storage, Combined, Game }
 
 record StressReportSummary(long Id, DateTime CreatedAt, ReportTestType TestType,
     TimeSpan Duration, string Status, int EntryCount);
 
 record StressReportDetail(long Id, DateTime CreatedAt, ReportTestType TestType,
     TimeSpan Duration, string Status, string? CpuName, string? GpuName,
-    double MemoryTotalGb, string? StorageName, IReadOnlyList<ReportEntry> Entries);
+    double MemoryTotalGb, string? StorageName, IReadOnlyList<ReportEntry> Entries,
+    string Result, string? GameName);
 
 record ReportEntry(string Component, string SensorName, string Unit,
     double? MinValue, double? MaxValue, double? AvgValue);
 ```
+
+`Game` corresponde ao **Modo Jogo**: coleta passiva sem carga de stress, com o tempo realmente coletado gravado em `Duration`; o PDF usa o rótulo "Modo Jogo (coleta)".
 
 ## PDF (QuestPDF)
 
@@ -31,6 +34,7 @@ Gerado em A4 com Community License. Inclui:
 - Resumo do hardware (CPU, GPU, RAM, Storage)
 - Tabelas de sensores agrupados por componente (CPU, GPU, RAM, etc.)
 - Quando uma fonte digital está disponível, o grupo **Fonte** é registrado (Entrega, Tomada ≈, Eficiência ≈, Uso ≈, Entrada, VRM, Case, Ventoinha) e renderizado **por último**, após todos os demais grupos
+- Relatórios do Modo Jogo exibem a linha **`Jogo: ...`** em "Informações do Teste": o nome é detectado amostrando a janela em primeiro plano a cada2 s durante a coleta (título da janela, ou nome do processo quando sem título), ignorando o próprio app e o explorer; vence a janela com maior tempo em primeiro plano. O campo `GameName` é gravado na coluna `GameName` do SQLite (migração `ALTER TABLE` idempotente).
 
 ## UI (Relatórios)
 

@@ -45,6 +45,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private StorageTestMode _storageStressMode = StorageTestMode.Write;
     private StressStatus _combinedStressStatus = StressStatus.NotStarted;
     private CancellationTokenSource? _combinedStressCancellation;
+    private StressStatus _gameCollectionStatus = StressStatus.NotStarted;
+    private TimeSpan _gameCollectionElapsed;
+    private CancellationTokenSource? _gameCollectionCancellation;
 
     public string CurrentPage { get => _currentPage; private set => SetProperty(ref _currentPage, value); }
     public HardwareSnapshot Snapshot { get => _snapshot; private set => SetProperty(ref _snapshot, value); }
@@ -60,6 +63,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public StorageStressMetrics? StorageStressMetrics { get => _storageStressMetrics; private set => SetProperty(ref _storageStressMetrics, value); }
     public StressStatus StorageStressStatus { get => _storageStressStatus; private set => SetProperty(ref _storageStressStatus, value); }
     public StorageTestMode StorageStressMode { get => _storageStressMode; private set => SetProperty(ref _storageStressMode, value); }
+    public StressStatus GameCollectionStatus { get => _gameCollectionStatus; private set => SetProperty(ref _gameCollectionStatus, value); }
+    public TimeSpan GameCollectionElapsed { get => _gameCollectionElapsed; private set => SetProperty(ref _gameCollectionElapsed, value); }
     public StressStatus CombinedStressStatus { get => _combinedStressStatus; private set => SetProperty(ref _combinedStressStatus, value); }
     public List<StressReportSummary> SavedReports { get; private set; } = [];
     public string GpuBackendName => _gpuStressEngine.BackendName;
@@ -499,6 +504,125 @@ public partial class MainViewModel : ObservableObject, IDisposable
         StopStorageStress();
     }
 
+    /// <summary>
+    /// Coleta de telemetria do Modo Jogo: não executa nenhuma carga, apenas registra
+    /// os snapshots enquanto a partida roda, até a duração escolhida (ou até parar manualmente).
+    /// Ao final salva o relatório com o tempo realmente coletado.
+    /// </summary>
+    public async Task StartGameCollectionAsync(TimeSpan duration)
+    {
+        if (GameCollectionStatus == StressStatus.Running) return;
+
+        _gameCollectionCancellation?.Dispose();
+        _gameCollectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
+        var token = _gameCollectionCancellation.Token;
+        GameCollectionStatus = StressStatus.Running;
+        GameCollectionElapsed = TimeSpan.Zero;
+        Status = "Coleta do Modo Jogo iniciada — nenhum teste de carga será executado.";
+        _dataCollector.StartCollecting(ReportTestType.Game);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var unlimited = duration == Timeout.InfiniteTimeSpan;
+        var foregroundDurations = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var lastForegroundSample = TimeSpan.Zero;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(500, token);
+                var elapsed = stopwatch.Elapsed;
+                GameCollectionElapsed = elapsed;
+                if (elapsed - lastForegroundSample >= TimeSpan.FromSeconds(2))
+                {
+                    var delta = (elapsed - lastForegroundSample).TotalSeconds;
+                    lastForegroundSample = elapsed;
+                    var foreground = ForegroundWindowLabel();
+                    if (foreground != null)
+                        foregroundDurations[foreground] = foregroundDurations.TryGetValue(foreground, out var seconds) ? seconds + delta : delta;
+                }
+                if (!unlimited && elapsed >= duration) break;
+            }
+            GameCollectionStatus = StressStatus.Completed;
+        }
+        catch (OperationCanceledException)
+        {
+            GameCollectionStatus = StressStatus.Cancelled;
+        }
+        catch (Exception)
+        {
+            GameCollectionStatus = StressStatus.Failed;
+        }
+        finally
+        {
+            stopwatch.Stop();
+            GameCollectionElapsed = stopwatch.Elapsed;
+            var reportStatus = GameCollectionStatus switch
+            {
+                StressStatus.Completed => "Concluído",
+                StressStatus.Cancelled => "Cancelado",
+                _ => "Falha"
+            };
+            string? gameName = null;
+            if (foregroundDurations.Count > 0)
+                gameName = foregroundDurations.OrderByDescending(pair => pair.Value).First().Key;
+            try
+            {
+                var id = await _dataCollector.SaveReportAsync(stopwatch.Elapsed, reportStatus, gameName);
+                if (id > 0)
+                {
+                    Status = GameCollectionStatus == StressStatus.Cancelled
+                        ? "Coleta do Modo Jogo cancelada — relatório salvo."
+                        : GameCollectionStatus == StressStatus.Failed
+                            ? "Falha na coleta do Modo Jogo — relatório salvo."
+                            : "Coleta do Modo Jogo concluída — relatório salvo.";
+                    await AutoSendReportToServer(id);
+                }
+                else
+                {
+                    Status = "Coleta do Modo Jogo sem dados suficientes — nenhum relatório salvo.";
+                }
+            }
+            catch (Exception ex)
+            {
+                Status = $"Erro ao salvar a coleta do Modo Jogo: {ex.Message}";
+            }
+        }
+    }
+
+    public void StopGameCollection() => _gameCollectionCancellation?.Cancel();
+
+    /// <summary>
+    /// Rótulo da janela em primeiro plano — o título da janela (costuma ser o nome do jogo)
+    /// ou o nome do processo — ignorando o próprio aplicativo e o explorer. Amostrado durante
+    /// a coleta do Modo Jogo para identificar em qual jogo os dados foram coletados.
+    /// </summary>
+    private static string? ForegroundWindowLabel()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return null;
+            _ = GetWindowThreadProcessId(hwnd, out var processId);
+            if (processId == 0) return null;
+            using var process = System.Diagnostics.Process.GetProcessById((int)processId);
+            if (process.ProcessName.Equals("EME.Diagnostics.App", StringComparison.OrdinalIgnoreCase) ||
+                process.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                return null;
+            var title = process.MainWindowTitle?.Trim();
+            return string.IsNullOrWhiteSpace(title) ? process.ProcessName : title;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
     public async Task LoadReportsAsync()
     {
         SavedReports = await _reportRepository.GetAllReportsAsync();
@@ -632,6 +756,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _gpuStressCancellation?.Cancel();
         _memoryStressCancellation?.Cancel();
         _combinedStressCancellation?.Cancel();
+        _gameCollectionCancellation?.Cancel();
         _storageStressCancellation?.Cancel();
         _vramTestCancellation?.Cancel();
         _cpuStressEngine.MetricsUpdated -= OnCpuStressMetricsUpdated;
@@ -649,6 +774,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _storageStressCancellation?.Dispose();
         _vramTestCancellation?.Dispose();
         _combinedStressCancellation?.Dispose();
+        _gameCollectionCancellation?.Dispose();
         _gpuStressEngine.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _serverService.Dispose();
         _clientService.Dispose();

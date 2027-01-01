@@ -1,5 +1,22 @@
 # Relatório de desenvolvimento
 
+## 2027-01-01 — v1.8.0 — Modo Jogo, sidebar recolhível e nome do jogo no PDF
+
+### Modo Jogo (coleta passiva)
+
+- Nova página **Modo Jogo** na sidebar: coleta telemetria durante uma partida **sem executar nenhuma carga**, com o mesmo seletor de duração do Stress Test (30 s a ilimitado + personalizado) e botões Iniciar coleta/Parar.
+- Conteúdo com cronômetro `decorrido/limite`, estado da coleta e quatro gráficos (CPU, GPU, Memória, Disco) com valores atuais na legenda.
+- A página passou a usar **os mesmos cards do Stress Test** (blocos de métricas, fan cards, FONTE e PLACA-MÃE incluídos), sem controles por card: `AddStressVisualCard` aceita controles e linhas de estado/cronômetro opcionais (anuláveis) para servir às duas telas.
+- Novo `ReportTestType.Game`: ao final salva relatório com o tempo realmente coletado (mesmo agregador min/méd/máx), aparece como "Modo Jogo" em Relatórios e recebe o rótulo "Modo Jogo (coleta)" no PDF; envio automático ao servidor quando conectado.
+- Coletas com menos de3 amostras não geram relatório; estado e cancelamento via `StopGameCollection()` com descarte adequado em `Dispose`.
+- **Detecção do nome do jogo**: durante a coleta, a janela em primeiro plano é amostrada a cada2 s (`GetForegroundWindow` + título/nome do processo, ignorando o próprio app e o explorer) e a janela com maior tempo vence; o nome é gravado em `StressReportDetail.GameName` (nova coluna `GameName` no SQLite via migração `ALTER TABLE`) e aparece como **`Jogo: ...`** em "Informações do Teste" no PDF.
+
+### Sidebar recolhível
+
+- Adicionado botão de recolher/expandir a sidebar ao lado da marca: de256 px para64 px.
+- No modo recolhido, os rótulos somem, os itens de navegação viram ícones centralizados com tooltip, a marca ("E.M.E Diagnostics") e a versão do rodapé são ocultadas e o ícone alterna entre ≪ (recolher) e ≫ (expandir).
+- O conteúdo principal se reorganiza pelos handlers de responsividade já existentes (Dashboard, Stress Test e Hardware reflow automático).
+
 ## 2026-12-17 — v1.7.0 — Stress Test compacto, cards demonstrativos e correções
 
 ### Stress Test e cards demonstrativos

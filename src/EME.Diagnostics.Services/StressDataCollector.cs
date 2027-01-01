@@ -29,7 +29,7 @@ public sealed class StressDataCollector
         _samples.Add(snapshot);
     }
 
-    public async Task<long> SaveReportAsync(TimeSpan elapsed, string status, CancellationToken ct = default)
+    public async Task<long> SaveReportAsync(TimeSpan elapsed, string status, string? gameName = null, CancellationToken ct = default)
     {
         _isCollecting = false;
         var entries = new List<ReportEntry>();
@@ -88,7 +88,8 @@ public sealed class StressDataCollector
                 last.MemoryTotalGb,
                 null,
                 entries.AsReadOnly(),
-                result);
+                result,
+                gameName);
 
             return await _repository.SaveReportAsync(report, ct).ConfigureAwait(false);
         }

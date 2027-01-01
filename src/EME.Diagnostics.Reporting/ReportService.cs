@@ -83,6 +83,7 @@ public sealed class ReportService : IReportService
                             c.Item().Text($"Tipo: {TestTypeLabel(report.TestType)}");
                             c.Item().Text($"Status: {report.Status}");
                             c.Item().Text($"Duração: {report.Duration:hh\\:mm\\:ss}");
+                            if (report.GameName != null) c.Item().Text($"Jogo: {report.GameName}");
                         });
                         row.RelativeItem().Column(c =>
                         {
@@ -163,6 +164,7 @@ public sealed class ReportService : IReportService
         ReportTestType.Memory => "RAM (individual)",
         ReportTestType.Storage => "Storage (individual)",
         ReportTestType.Combined => "Combined (CPU + GPU + RAM + Storage)",
+        ReportTestType.Game => "Modo Jogo (coleta)",
         _ => type.ToString()
     };
 }

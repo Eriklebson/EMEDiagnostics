@@ -21,6 +21,12 @@ public sealed partial class MainWindow : Window
     private readonly ContentControl _content = new();
     private readonly TextBlock _status = new();
     private readonly Dictionary<string, Button> _navButtons = [];
+    private readonly Dictionary<string, TextBlock> _navLabels = [];
+    private readonly List<TextBlock> _brandTexts = [];
+    private ColumnDefinition? _sidebarColumn;
+    private FontIcon? _sidebarToggleIcon;
+    private TextBlock? _sidebarVersionText;
+    private bool _sidebarCollapsed;
     private readonly Dictionary<string, TextBlock> _hardwareValueTexts = [];
     private TextBlock? _dashboardCpuValue;
     private TextBlock? _dashboardGpuValue;
@@ -111,6 +117,12 @@ private TimeSpan _cpuSelectedDuration = TimeSpan.FromMinutes(1);
     private ComboBox? _combinedDurationCombo;
     private TextBox? _combinedCustomMinutes;
     private StackPanel? _combinedDurationControl;
+    private DurationSelector? _gameDurationSelector;
+    private Button? _gameStart;
+    private Button? _gameStop;
+    private TextBlock? _gameState;
+    private TextBlock? _gameTimer;
+    private TimeSpan _gameSelectedDuration = TimeSpan.FromMinutes(1);
     private DateTimeOffset _lastCpuChartSample = DateTimeOffset.MinValue;
     private DateTimeOffset _lastGpuChartSample = DateTimeOffset.MinValue;
     private DateTimeOffset _lastMemoryChartSample = DateTimeOffset.MinValue;
@@ -191,6 +203,9 @@ private TimeSpan _cpuSelectedDuration = TimeSpan.FromMinutes(1);
         }
         if (e.PropertyName == nameof(MainViewModel.CombinedStressStatus) && _viewModel.CurrentPage == "Stress Test")
             UpdateCombinedStressUi();
+        if ((e.PropertyName == nameof(MainViewModel.GameCollectionStatus) || e.PropertyName == nameof(MainViewModel.GameCollectionElapsed)) &&
+            _viewModel.CurrentPage == "Modo Jogo")
+            UpdateGameCollectionUi();
             });
         };
         Activated += async (_, _) => { if (_viewModel.Snapshot == HardwareSnapshot.Empty) await _viewModel.StartAsync(); };
@@ -205,15 +220,24 @@ private TimeSpan _cpuSelectedDuration = TimeSpan.FromMinutes(1);
     }
     private void UpdateCharts()
     {
-        if (_viewModel.CurrentPage != "Stress Test") return;
-        _cpuTelemetryChart?.AddSample(_viewModel.Snapshot);
-        _gpuTelemetryChart?.AddSample(_viewModel.Snapshot, isGpu: true);
-        _memoryTelemetryChart?.AddSample(_viewModel.Snapshot, isMemory: true);
-        _storageTelemetryChart?.AddSample(_viewModel.Snapshot, isStorage: true);
-AddStressChartSamples(_viewModel.Snapshot);
-        UpdateStressHardwareStats(_viewModel.Snapshot);
-        UpdateStressTimers();
-        UpdateFanReadouts(_viewModel.Snapshot);
+        if (_viewModel.CurrentPage == "Stress Test")
+        {
+            _cpuTelemetryChart?.AddSample(_viewModel.Snapshot);
+            _gpuTelemetryChart?.AddSample(_viewModel.Snapshot, isGpu: true);
+            _memoryTelemetryChart?.AddSample(_viewModel.Snapshot, isMemory: true);
+            _storageTelemetryChart?.AddSample(_viewModel.Snapshot, isStorage: true);
+            AddStressChartSamples(_viewModel.Snapshot);
+            UpdateStressHardwareStats(_viewModel.Snapshot);
+            UpdateStressTimers();
+            UpdateFanReadouts(_viewModel.Snapshot);
+        }
+        else if (_viewModel.CurrentPage == "Modo Jogo")
+        {
+            AddStressChartSamples(_viewModel.Snapshot);
+            UpdateStressHardwareStats(_viewModel.Snapshot);
+            UpdateFanReadouts(_viewModel.Snapshot);
+            UpdateGameCollectionUi();
+        }
     }
 
     private void ChartTimerLoopAsync(CancellationToken ct)
@@ -237,7 +261,8 @@ AddStressChartSamples(_viewModel.Snapshot);
         Root.Background = DesignTokens.Background;
         _content.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _content.VerticalContentAlignment = VerticalAlignment.Stretch;
-        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(256) });
+        _sidebarColumn = new ColumnDefinition { Width = new GridLength(256) };
+        Root.ColumnDefinitions.Add(_sidebarColumn);
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Root.Children.Add(BuildSidebar());
 
@@ -266,20 +291,48 @@ AddStressChartSamples(_viewModel.Snapshot);
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var brand = new StackPanel { Spacing = 8 };
-        brand.Children.Add(new TextBlock { Text = "E.M.E", FontSize = 11, CharacterSpacing = 260, Foreground = DesignTokens.Accent, FontWeight = FontWeights.Bold, Margin = new Thickness(12, 0, 0, 0) });
-        brand.Children.Add(new TextBlock { Text = "Diagnostics", FontSize = 22, Foreground = DesignTokens.Text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, -4, 0, 22) });
+        var brand = new Grid { ColumnSpacing = 8 };
+        brand.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        brand.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var brandTexts = new StackPanel { Spacing = 8 };
+        var brandTop = new TextBlock { Text = "E.M.E", FontSize = 11, CharacterSpacing = 260, Foreground = DesignTokens.Accent, FontWeight = FontWeights.Bold, Margin = new Thickness(12, 0, 0, 0) };
+        var brandBottom = new TextBlock { Text = "Diagnostics", FontSize = 22, Foreground = DesignTokens.Text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, -4, 0, 22) };
+        brandTexts.Children.Add(brandTop);
+        brandTexts.Children.Add(brandBottom);
+        _brandTexts.Add(brandTop);
+        _brandTexts.Add(brandBottom);
+        Grid.SetColumn(brandTexts, 0);
+        brand.Children.Add(brandTexts);
+
+        _sidebarToggleIcon = new FontIcon { Glyph = char.ConvertFromUtf32(0xE71F), FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = DesignTokens.Muted };
+        var toggle = new Button
+        {
+            Content = _sidebarToggleIcon,
+            Width = 32,
+            Height = 32,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        toggle.Click += (_, _) => ToggleSidebar();
+        ToolTipService.SetToolTip(toggle, "Recolher menu lateral");
+        Grid.SetColumn(toggle, 1);
+        brand.Children.Add(toggle);
         panel.Children.Add(brand);
 
         var navigation = new StackPanel { Spacing = 8 };
-        foreach (var item in new[] { ("Dashboard", "\uE80F"), ("Stress Test", "\uE945"), ("Hardware", "\uE950"), ("Relatórios", "\uE9F9"), ("Rede", "\uE8CE"), ("Configurações", "\uE713") })
+        foreach (var item in new[] { ("Dashboard", "\uE80F"), ("Stress Test", "\uE945"), ("Modo Jogo", char.ConvertFromUtf32(0xE768)), ("Hardware", "\uE950"), ("Relatórios", "\uE9F9"), ("Rede", "\uE8CE"), ("Configurações", "\uE713") })
             navigation.Children.Add(NavButton(item.Item1, item.Item2));
         Grid.SetRow(navigation, 1);
         panel.Children.Add(navigation);
 
         var footer = new StackPanel { Spacing = 12 };
         footer.Children.Add(new Border { Height = 1, Background = DesignTokens.Border, Margin = new Thickness(8, 0, 8, 0) });
-        footer.Children.Add(new TextBlock { Text = $"v{ProductInfo.WindowsVersion}  •  Release", FontFamily = new FontFamily("Consolas"), FontSize = 10, CharacterSpacing = 60, Foreground = DesignTokens.Muted, Margin = new Thickness(8, 0, 0, 0) });
+        _sidebarVersionText = new TextBlock { Text = $"v{ProductInfo.WindowsVersion}  •  Release", FontFamily = new FontFamily("Consolas"), FontSize = 10, CharacterSpacing = 60, Foreground = DesignTokens.Muted, Margin = new Thickness(8, 0, 0, 0) };
+        footer.Children.Add(_sidebarVersionText);
         Grid.SetRow(footer, 2);
         panel.Children.Add(footer);
         return new Border { Background = DesignTokens.Sidebar, BorderBrush = DesignTokens.Border, BorderThickness = new Thickness(0, 0, 1, 0), Child = panel };
@@ -289,11 +342,39 @@ AddStressChartSamples(_viewModel.Snapshot);
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13 };
         row.Children.Add(new FontIcon { Glyph = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 15 });
-        row.Children.Add(new TextBlock { Text = label, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        var labelText = new TextBlock { Text = label, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(labelText);
         var button = new Button { Content = row, Tag = label, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 11, 12, 11), CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Foreground = DesignTokens.Muted, BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(2, 0, 0, 0) };
         button.Click += (_, _) => _viewModel.NavigateCommand.Execute(label);
         _navButtons[label] = button;
+        _navLabels[label] = labelText;
         return button;
+    }
+
+    private void ToggleSidebar()
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        if (_sidebarColumn != null)
+            _sidebarColumn.Width = new GridLength(_sidebarCollapsed ? 64 : 256);
+
+        foreach (var text in _brandTexts)
+            text.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        if (_sidebarVersionText != null)
+            _sidebarVersionText.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        if (_sidebarToggleIcon != null)
+        {
+            _sidebarToggleIcon.Glyph = char.ConvertFromUtf32(_sidebarCollapsed ? 0xE71E : 0xE71F);
+            ToolTipService.SetToolTip(_sidebarToggleIcon, _sidebarCollapsed ? "Expandir menu lateral" : "Recolher menu lateral");
+        }
+
+        foreach (var (label, button) in _navButtons)
+        {
+            if (_navLabels.TryGetValue(label, out var labelText))
+                labelText.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            button.HorizontalContentAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            button.Padding = _sidebarCollapsed ? new Thickness(6, 11, 6, 11) : new Thickness(12, 11, 12, 11);
+            ToolTipService.SetToolTip(button, _sidebarCollapsed ? label : null);
+        }
     }
 
     private void UpdateNavigationSelection()
@@ -314,6 +395,7 @@ AddStressChartSamples(_viewModel.Snapshot);
         {
             "Dashboard" => Dashboard(),
             "Stress Test" => StressTestDashboard(),
+            "Modo Jogo" => GameCollectionPage(),
             "Hardware" => Hardware(),
             "Relatórios" => await ReportsTablePageAsync(),
             "Rede" => RedePageAsync(),
@@ -321,6 +403,118 @@ AddStressChartSamples(_viewModel.Snapshot);
             _ => Dashboard()
         };
         _status.Text = _viewModel.Status;
+    }
+
+    private UIElement GameCollectionPage()
+    {
+        var snapshot = _viewModel.Snapshot;
+        _gameDurationSelector = BuildCardDurationSelector();
+        _gameStart = PrimaryButton("▷  Iniciar coleta");
+        _gameStop = SecondaryButton("■  Parar");
+        _gameStart.Click += async (_, _) =>
+        {
+            var duration = ReadCardDuration(_gameDurationSelector);
+            if (!duration.HasValue) return;
+            _gameSelectedDuration = duration.Value;
+            await _viewModel.StartGameCollectionAsync(duration.Value);
+            UpdateGameCollectionUi();
+        };
+        _gameStop.Click += (_, _) => _viewModel.StopGameCollection();
+
+        var headerActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        headerActions.Children.Add(_gameDurationSelector.Root);
+        headerActions.Children.Add(_gameStop);
+        headerActions.Children.Add(_gameStart);
+
+        var page = Page("Modo Jogo", "Colete telemetria real durante uma partida, sem carga de stress — ao final os dados viram relatório em PDF.", "COLETA  ·  JOGO", false, headerActions);
+
+        var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20, Margin = new Thickness(0, 4, 0, 12) };
+        _gameState = StatusLine("Pronto — escolha a duração e inicie a coleta.");
+        _gameTimer = StressTimeText();
+        _gameTimer.HorizontalAlignment = HorizontalAlignment.Left;
+        statusRow.Children.Add(_gameState);
+        statusRow.Children.Add(_gameTimer);
+        page.Children.Add(statusRow);
+
+        var vramTotal = GpuVram(snapshot).Total;
+        var vramScale = Math.Max(1, vramTotal ?? 1);
+        var memoryScale = Math.Max(1, snapshot.MemoryTotalGb);
+        _compactCpuStressChart = new MultiLineChart("Telemetria", [
+            new("usage", "Uso", "#42D286", "%"), new("cpuTemp", "CPU", "#FFB21C", " °C"), new("pkgTemp", "PKG", "#FF5C6C", " °C")], 130, false, 86);
+        _compactGpuStressChart = new MultiLineChart("Telemetria", [
+            new("usage", "Uso", "#42D286", "%"), new("temperature", "Temp", "#FFB21C", " °C"),
+            new("vramTotal", "VRAM total", "#A970FF", " GB", vramScale),
+            new("vramUsed", "VRAM uso", "#FF7B43", " GB", vramScale),
+            new("vramFree", "VRAM livre", "#42D286", " GB", vramScale)], 130, false, 86);
+        _compactMemoryStressChart = new MultiLineChart("Telemetria", [
+            new("usage", "Uso", "#FFB21C", " GB", memoryScale),
+            new("total", "Total", "#A970FF", " GB", memoryScale),
+            new("free", "Livre", "#42D286", " GB", memoryScale)], 130, false, 86);
+        _compactStorageStressChart = new MultiLineChart("Telemetria", [
+            new("usage", "Uso", "#A970FF", "%"), new("read", "Leitura", "#42D286", " MB/s", null), new("write", "Escrita", "#FF7B43", " MB/s", null)], 130, false, 86);
+        for (var index = 0; index < 24; index++)
+            AddStressChartSamples(snapshot);
+
+        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 16 };
+
+        _cpuFanReadouts = new Dictionary<string, TextBlock>();
+        var cpuFanCard = BuildFanCard(_cpuFanReadouts, ["CPU FAN", "AIO PUMP", "OPT FAN"]);
+        _cpuStressStats = AddStressVisualCard(grid, 0, 0, "CPU", snapshot.Cpu.Name, char.ConvertFromUtf32(0xE950), DesignTokens.Accent,
+            [("usage", "USO", "#42D286"), ("cpuTemp", "TEMP CPU", "#FFB21C"), ("pkgTemp", "TEMP PKG", "#FF5C6C")],
+            _compactCpuStressChart, null, null, null, null, null, cpuFanCard);
+
+        _gpuFanReadouts = new Dictionary<string, TextBlock>();
+        var gpuFanCard = BuildFanCard(_gpuFanReadouts, ["GPU FAN"]);
+        _gpuStressStats = AddStressVisualCard(grid, 1, 0, "GPU", snapshot.Gpu.Name, char.ConvertFromUtf32(0xE7F4), DesignTokens.Info,
+            [("usage", "USO", "#43A8E5"), ("temperature", "TEMP GPU", "#FFB21C"), ("vramTotal", "TOTAL", "#A970FF"), ("vramUsed", "USO", "#FF7B43"), ("vramFree", "LIVRE", "#42D286")],
+            _compactGpuStressChart, null, null, null, null, null, gpuFanCard);
+
+        _memoryStressStats = AddStressVisualCard(grid, 0, 1, "Memória", MemoryDeviceName(snapshot), char.ConvertFromUtf32(0xE93B), DesignTokens.Warning,
+            [("usage", "USO", "#FFB21C"), ("total", "TOTAL", "#A970FF"), ("free", "LIVRE", "#42D286")],
+            _compactMemoryStressChart, null, null, null, null, null);
+
+        _storageStressStats = AddStressVisualCard(grid, 1, 1, "Disco", StorageDeviceName(snapshot), char.ConvertFromUtf32(0xE7C3), BrushFromHex("#A970FF"),
+            [("usage", "USO", "#A970FF"), ("read", "LEITURA", "#42D286"), ("write", "ESCRITA", "#FF7B43")],
+            _compactStorageStressChart, null, null, null, null, null);
+
+        grid.Children.Add(BuildPsuDemoCard());
+        grid.Children.Add(BuildMotherboardDemoCard());
+
+        void LayoutGame(double width) => ArrangeResponsive(grid, width >= 1400 ? 3 : width >= 960 ? 2 : 1);
+        grid.SizeChanged += (_, eventArgs) => LayoutGame(eventArgs.NewSize.Width);
+        LayoutGame(1200);
+        page.Children.Add(grid);
+        UpdateFanReadouts(snapshot);
+        UpdateStressHardwareStats(snapshot);
+        UpdateGameCollectionUi();
+        return Scroll(page);
+    }
+
+    private void UpdateGameCollectionUi()
+    {
+        if (_gameState is null || _gameTimer is null) return;
+
+        var status = _viewModel.GameCollectionStatus;
+        _gameState.Text = status switch
+        {
+            StressStatus.Running => "Coletando dados...",
+            StressStatus.Completed => "Coleta concluída — relatório salvo",
+            StressStatus.Cancelled => "Coleta cancelada — relatório salvo",
+            StressStatus.Failed => "Falha na coleta",
+            _ => "Pronto — escolha a duração e inicie a coleta"
+        };
+        _gameState.Foreground = status switch
+        {
+            StressStatus.Running or StressStatus.Completed => DesignTokens.Accent,
+            StressStatus.Failed => DesignTokens.Danger,
+            _ => DesignTokens.Muted
+        };
+        SetStressTime(_gameTimer, _viewModel.GameCollectionElapsed, _gameSelectedDuration);
+
+        var running = status == StressStatus.Running;
+        if (_gameStart != null) _gameStart.IsEnabled = !running;
+        if (_gameStop != null) _gameStop.IsEnabled = running;
+        _gameDurationSelector?.SetEnabled(!running);
     }
 
     private UIElement Dashboard()
@@ -1225,6 +1419,7 @@ AddStressChartSamples(_viewModel.Snapshot);
         ReportTestType.Gpu => "GPU Stress",
         ReportTestType.Memory => "Memória",
         ReportTestType.Storage => "Disco",
+        ReportTestType.Game => "Modo Jogo",
         _ => "Combined"
     };
 
@@ -2351,8 +2546,8 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
     }
 
     private static IReadOnlyDictionary<string, TextBlock> AddStressVisualCard(Grid grid, int column, int row, string title, string subtitle, string glyph, Brush color,
-        IReadOnlyList<(string Key, string Label, string Color)> statDefinitions, MultiLineChart chart, TextBlock state, TextBlock time,
-        StackPanel durationControl, Button start, Button stop, UIElement? fanCard = null)
+        IReadOnlyList<(string Key, string Label, string Color)> statDefinitions, MultiLineChart chart, TextBlock? state, TextBlock? time,
+        StackPanel? durationControl, Button? start, Button? stop, UIElement? fanCard = null)
     {
         var header = new Grid { ColumnSpacing = 12 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -2368,11 +2563,14 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
         Grid.SetColumn(labels, 1);
         header.Children.Add(labels);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        actions.Children.Add(durationControl);
-        actions.Children.Add(stop);
-        actions.Children.Add(start);
-        Grid.SetColumn(actions, 2);
-        header.Children.Add(actions);
+        if (durationControl != null) actions.Children.Add(durationControl);
+        if (stop != null) actions.Children.Add(stop);
+        if (start != null) actions.Children.Add(start);
+        if (actions.Children.Count > 0)
+        {
+            Grid.SetColumn(actions, 2);
+            header.Children.Add(actions);
+        }
 
         var stats = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
         for (var index = 0; index < 3; index++) stats.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2416,13 +2614,13 @@ _gpuStressStop.Click += (_, _) => _viewModel.StopGpuStress();
             stats.Children.Add(vramSurface);
         }
 
-var stack = new StackPanel { Spacing = 10 };
+        var stack = new StackPanel { Spacing = 10 };
         stack.Children.Add(header);
         if (fanCard != null) stack.Children.Add(fanCard);
         stack.Children.Add(stats);
         stack.Children.Add(chart);
-        stack.Children.Add(time);
-        stack.Children.Add(state);
+        if (time != null) stack.Children.Add(time);
+        if (state != null) stack.Children.Add(state);
         var card = StressCard(stack);
         Grid.SetColumn(card, column);
         Grid.SetRow(card, row);

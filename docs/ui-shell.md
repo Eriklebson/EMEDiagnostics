@@ -2,19 +2,23 @@
 
 ## Layout
 
-Sidebar fixa de 256px à esquerda. A área principal ocupa toda a largura restante da janela, com padding interno de 32px; não há margem externa nem limite central de largura.
+Sidebar de 256px à esquerda, **recolhível para 64px** pelo botão ≪/≫ ao lado da marca. A área principal ocupa toda a largura restante da janela, com padding interno de 32px; não há margem externa nem limite central de largura.
 Tudo construído em código C# (sem XAML de layout) em `MainWindow.xaml.cs`.
 
 ## Sidebar
 
-5 itens de navegação:
+6 itens de navegação:
 | Item | Rota | Status |
 |------|------|--------|
 | Dashboard | `Dashboard()` | ✅ Funcional |
-| Stress Test | `StressTest()` | ✅ Funcional |
+| Stress Test | `StressTestDashboard()` | ✅ Funcional |
+| Modo Jogo | `GameCollectionPage()` | ✅ Funcional |
 | Hardware | `Hardware()` | ✅ Funcional |
-| Relatórios | `ReportsPageAsync()` | ✅ Funcional |
+| Relatórios | `ReportsTablePageAsync()` | ✅ Funcional |
+| Rede | `RedePageAsync()` | ✅ Funcional |
 | Configurações | `Placeholder()` | ❌ Placeholder |
+
+O botão de recolher (ao lado da marca) alterna a largura entre 256 px e 64 px. No modo recolhido os rótulos ficam ocultos, os itens exibem apenas o ícone centralizado com tooltip, a marca e a versão do rodapé são ocultadas e o ícone do botão alterna ≪/≫. O estado vale para toda a sessão.
 
 ## Theme (DesignTokens)
 
@@ -57,6 +61,11 @@ A legenda multissérie da GPU permanece em uma única linha. Cada card possui se
 O cabeçalho do Stress Test inclui duração global (30 s, 1 min, 5 min, 10 min, 30 min, 1 h, ilimitado ou minutos personalizados). Durante o teste combinado, o mesmo botão muda para `Parar todos` e o seletor de duração é bloqueado.
 
 O subtítulo de cada cartão identifica o hardware real detectado, e não ferramentas de benchmark de referência: modelo da CPU, modelo da GPU, módulo de memória físico e unidade de armazenamento.
+
+### Modo Jogo
+Tela de coleta passiva para partidas: mesmo seletor de duração do Stress Test (30 s a ilimitado, com personalização) no cabeçalho, com os botões **Iniciar coleta** e **Parar**, mas **sem executar nenhuma carga** — apenas registra os snapshots enquanto o jogo roda. A linha de estado mostra o cronômetro `decorrido/limite` (ou `--:--:--` no modo ilimitado) e o andamento (pronto/coletando/concluída/cancelada).
+
+O conteúdo usa **os mesmos cards do Stress Test** — CPU (com fan card CPU FAN/AIO PUMP/OPT FAN), GPU (com GPU FAN e VRAM), Memória e Disco com blocos de métricas e gráficos, mais os cards demonstrativos **FONTE** e **PLACA-MÃE** — todos sem controles por card (a coleta é única, no cabeçalho) e na mesma grade responsiva de 3/2/1 colunas. Durante a coleta o app amostra a janela em primeiro plano a cada 2 s para identificar o **nome do jogo**, que é gravado no relatório e exibido no PDF. Ao parar ou estourar o tempo, salva relatório do tipo `Game` com o tempo realmente coletado, que aparece em Relatórios como "Modo Jogo" e no PDF com o rótulo "Modo Jogo (coleta)"; o envio automático ao servidor vale quando conectado. Relatórios com menos de 3 amostras não são salvos.
 
 ### Hardware
 Grade 3x2 de inventário: Processador, Placa de vídeo, Memória, Placa-mãe, Armazenamento e Térmico. Cada cartão apresenta pares chave/valor provenientes da telemetria real e os atualiza continuamente. O card da placa-mãe agrega os sensores do Super I/O ou controlador embarcado associado ao modelo identificado. O sétimo card, **FONTE**, fica logo após a Placa-mãe e mostra entrega, tomada ≈, eficiência ≈, uso ≈, tensão de entrada, temperaturas VRM/Case e ventoinha (ou o status de indisponibilidade).

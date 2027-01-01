@@ -161,6 +161,16 @@ Padrão Cyber Dark herdado do ecossistema E.M.E:
 
 ## Histórico de Versões
 
+### v1.8.0 (2027-01-01) — Modo Jogo e sidebar recolhível
+
+| Tipo | Mudança |
+|------|---------|
+| 🎮 Modo Jogo | Nova tela de coleta passiva para partidas: mesma duração do Stress Test (30 s a ilimitado), sem carga, com os cards completos (CPU, GPU, Memória, Disco, FONTE e PLACA-MÃE) |
+| 🕹️ Nome do jogo | Detecta a janela em primeiro plano durante a coleta e exibe `Jogo: ...` em "Informações do Teste" no PDF |
+| 📄 PDF | Relatórios do tipo Game com rótulo "Modo Jogo (coleta)" e o tempo realmente coletado |
+| 📚 Sidebar | Recolhível para 64 px com botão ≪/≫; itens exibem só o ícone com tooltip |
+| ⚙️ Build | 0 erros, 0 warnings. v1.8.0 |
+
 ### v1.7.0 (2026-12-17) — Stress Test compacto e cards demonstrativos
 
 | Tipo | Mudança |

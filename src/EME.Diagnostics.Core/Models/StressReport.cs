@@ -1,6 +1,6 @@
 namespace EME.Diagnostics.Core.Models;
 
-public enum ReportTestType { Cpu, Gpu, Memory, Storage, Combined }
+public enum ReportTestType { Cpu, Gpu, Memory, Storage, Combined, Game }
 
 public enum StressTestResult { Pending, Pass, RecusadoCpu, RecusadoGpu, RecusadoCpuGpu }
 
@@ -24,7 +24,8 @@ public sealed record StressReportDetail(
     double MemoryTotalGb,
     string? StorageName,
     IReadOnlyList<ReportEntry> Entries,
-    string Result = "Pendente");
+    string Result = "Pendente",
+    string? GameName = null);
 
 public sealed record ReportEntry(
     string Component,
